@@ -1,0 +1,575 @@
+// World simulation + the robot's "brain" that turns parsed instructions into actions.
+import { parse, parseFragment } from './nlp.js';
+
+export const PARTS = {
+  wheels: { name: 'Wheels', icon: '⚙️', kind: 'body', desc: 'Lets me move and turn.', try: 'go forward 3 · turn left · go north 2' },
+  camera: { name: 'Camera Eye', icon: '👁️', kind: 'body', desc: 'Object recognition: I can tell what “the red crate” is.', try: 'go to the blue pad' },
+  arm: { name: 'Gripper Arm', icon: '🦾', kind: 'body', desc: 'Pick up, drop, press and switch things.', try: 'put the battery in the bin' },
+  speaker: { name: 'Speaker', icon: '🔊', kind: 'body', desc: 'Question answering: I can talk back.', try: 'what do you see? · where is the ball? · how many crates are there?' },
+  sprayer: { name: 'Paint Sprayer', icon: '🎨', kind: 'body', desc: 'Change the color of things.', try: 'paint the crate blue' },
+  sequencer: { name: 'Sequencer Chip', icon: '🔗', kind: 'chip', desc: 'Clause splitting: several actions in one sentence (“and”, “then”, “after”).', try: 'press the button then go to the green pad' },
+  coref: { name: 'Coreference Chip', icon: '🧷', kind: 'chip', desc: 'Pronoun resolution: “it”, “them”, “there”, “the other one”.', try: 'pick up the battery, take it to the pad and drop it there' },
+  spatial: { name: 'Spatial Reasoner', icon: '🧭', kind: 'chip', desc: 'Relations between things: “next to”, “in”, “nearest”, “left of”.', try: 'go to the crate next to the lamp' },
+  quant: { name: 'Quantifier Unit', icon: '🔢', kind: 'chip', desc: 'Sets of things: “all”, “every”, “both”, “two”, “except”.', try: 'put all the red balls in the bin' },
+  logic: { name: 'Logic Core', icon: '🧠', kind: 'chip', desc: 'Conditions, loops and negation: “if … otherwise”, “repeat 3 times”, “not red”.', try: 'if the lamp is on, go to the red pad, otherwise go to the blue pad' },
+  memory: { name: 'Memory Bank', icon: '💾', kind: 'chip', desc: 'Learn new words and names: “tidy means …”, “call the crate bob”, “again”.', try: 'tidy means put all the balls in the bin' },
+  fuzzy: { name: 'Fuzzy Matcher', icon: '🩹', kind: 'chip', desc: 'Spell correction by edit distance: I can survive typos.', try: 'piant all the craets bleu' },
+};
+
+export const DIRS = [{ x: 0, y: -1, name: 'north' }, { x: 1, y: 0, name: 'east' }, { x: 0, y: 1, name: 'south' }, { x: -1, y: 0, name: 'west' }];
+const CARRY = new Set(['ball', 'battery', 'crate']);
+const FLAT = new Set(['pad', 'button']);
+const plural = (t) => (t === 'battery' ? 'batteries' : t + 's');
+
+export class World {
+  constructor(def) {
+    const rows = def.map;
+    this.h = rows.length; this.w = rows[0].length;
+    this.walls = new Set(); this.ents = []; this.parts = new Set();
+    this.robot = { x: 0, y: 0, dir: def.dir ?? 1, holding: null };
+    let id = 1;
+    rows.forEach((row, y) => [...row].forEach((ch, x) => {
+      if (ch === '#') this.walls.add(x + ',' + y);
+      else if (ch === 'R') { this.robot.x = x; this.robot.y = y; }
+      else if (ch !== '.') {
+        const d = def.legend[ch];
+        if (!d) throw new Error('bad map char ' + ch);
+        this.ents.push({ id: id++, key: ch, x, y, color: null, ...d, ...(d.type === 'bin' ? { contents: [] } : {}) });
+      }
+    }));
+    this.home = { x: this.robot.x, y: this.robot.y };
+    for (const e of this.ents) if (e.type === 'button') e.link = this.ents.find((d) => d.key === e.door)?.id;
+  }
+  ent(id) { return this.ents.find((e) => e.id === id); }
+  byKey(k) { return this.ents.find((e) => e.key === k); }
+  solid(e) { return !(FLAT.has(e.type) || (e.type === 'door' && e.open) || e.held || e.inBin); }
+  at(x, y) { return this.ents.filter((e) => e.x === x && e.y === y && !e.held && !e.inBin); }
+  blocker(x, y, ignore) {
+    if (x < 0 || y < 0 || x >= this.w || y >= this.h || this.walls.has(x + ',' + y)) return 'wall';
+    return this.at(x, y).find((e) => this.solid(e) && e !== ignore) || null;
+  }
+  // BFS from the robot; returns the list of cells to walk through, [] if already there, null if unreachable
+  path(goal, ignore) {
+    const r = this.robot, start = r.x + ',' + r.y;
+    if (goal(r.x, r.y)) return [];
+    const prev = new Map([[start, null]]);
+    const q = [[r.x, r.y]];
+    while (q.length) {
+      const [x, y] = q.shift();
+      for (const d of DIRS) {
+        const nx = x + d.x, ny = y + d.y, k = nx + ',' + ny;
+        if (prev.has(k) || this.blocker(nx, ny, ignore)) continue;
+        prev.set(k, x + ',' + y);
+        if (goal(nx, ny)) {
+          const out = [];
+          for (let c = k; c !== start; c = prev.get(c)) out.unshift({ x: +c.split(',')[0], y: +c.split(',')[1] });
+          return out;
+        }
+        q.push([nx, ny]);
+      }
+    }
+    return null;
+  }
+}
+
+export class RobotError extends Error {}
+class Clarify extends Error { constructor(np, cands) { super('clarify'); this.np = np; this.cands = cands; } }
+
+export class Brain {
+  constructor(world, hooks = {}) {
+    this.w = world;
+    this.hooks = hooks;
+    this.ctx = { lastEnts: [], lastPlace: null, lastType: null, macros: {}, names: {}, lastCommand: null, pending: null };
+    this.stats = { commands: 0, asked: new Set(), macroUsed: false, taught: 0, clarified: 0 };
+    this.speed = 1;
+  }
+  has(p) { return this.w.parts.has(p); }
+  need(p, why) { if (!this.has(p)) throw new RobotError(`${why} — but I have no ${PARTS[p].name} ${PARTS[p].icon} installed.`); }
+  out(text, kind = 'info') { this.hooks.say?.(text, kind); }
+  trace(text) { this.hooks.trace?.(text); }
+  async tick(ms = 220) { if (this.hooks.tick) await this.hooks.tick(ms / this.speed); }
+  speak(text) { this.need('speaker', 'I worked out an answer'); this.out(text, 'speech'); }
+
+  // ---------- language generation
+  desc(e, art = 'the') {
+    if (e.name) return e.name;
+    const s = [e.color, e.size, e.type].filter(Boolean).join(' ');
+    return art === 'a' ? (/^[aeiou]/.test(s) ? 'an ' : 'a ') + s : art ? art + ' ' + s : s;
+  }
+  listing(ents) {
+    const groups = new Map();
+    for (const e of ents) { const k = [e.color, e.size, e.type].filter(Boolean).join(' '); groups.set(k, (groups.get(k) || []).concat(e)); }
+    const bits = [...groups].map(([k, g]) => (g.length === 1 ? (/^[aeiou]/.test(k) ? 'an ' : 'a ') + k : `${g.length} ${k.replace(/\w+$/, (t) => plural(t))}`));
+    return bits.length > 1 ? bits.slice(0, -1).join(', ') + ' and ' + bits.at(-1) : bits[0] || 'nothing';
+  }
+  whereText(e) {
+    const r = this.w.robot;
+    if (e.held) return 'in my gripper';
+    if (e.inBin) return `inside ${this.desc(this.w.ent(e.inBin))}`;
+    const dx = e.x - r.x, dy = e.y - r.y, bits = [];
+    if (dy) bits.push(`${Math.abs(dy)} ${dy < 0 ? 'north' : 'south'}`);
+    if (dx) bits.push(`${Math.abs(dx)} ${dx > 0 ? 'east' : 'west'}`);
+    let s = bits.length ? `${bits.join(' and ')} of me` : 'right under me';
+    const lm = this.w.ents.find((o) => o !== e && !o.held && !o.inBin && Math.max(Math.abs(o.x - e.x), Math.abs(o.y - e.y)) <= 1 && o.type !== e.type);
+    if (lm) s += `, ${lm.x === e.x && lm.y === e.y ? 'on' : 'next to'} ${this.desc(lm)}`;
+    return s;
+  }
+
+  // ---------- reference resolution
+  adjMatch(e, a) {
+    let m;
+    if (a.k === 'color') m = e.color === a.v;
+    else if (a.k === 'size') m = e.size === a.v;
+    else if (a.v === 'open' || a.v === 'closed') m = e.type === 'door' && e.open === (a.v === 'open');
+    else if (a.v === 'on' || a.v === 'off') m = e.type === 'lamp' && !!e.on === (a.v === 'on');
+    else m = e.type === 'bin' && (e.contents.length === 0) === (a.v === 'empty');
+    return a.neg ? !m : m;
+  }
+  related(prep, e, ref) {
+    if (e === ref) return false;
+    const dx = e.x - ref.x, dy = e.y - ref.y, cheb = Math.max(Math.abs(dx), Math.abs(dy));
+    switch (prep) {
+      case 'in': return e.inBin === ref.id;
+      case 'on': return !e.inBin && !ref.inBin && dx === 0 && dy === 0;
+      case 'next_to': return !e.inBin && cheb <= 1;
+      case 'near': return !e.inBin && cheb <= 2;
+      case 'left_of': return dx < 0 && Math.abs(dy) <= -dx;
+      case 'right_of': return dx > 0 && Math.abs(dy) <= dx;
+      case 'north_of': return dy < 0 && Math.abs(dx) <= -dy;
+      case 'south_of': return dy > 0 && Math.abs(dx) <= dy;
+      case 'east_of': return dx > 0 && Math.abs(dy) <= dx;
+      case 'west_of': return dx < 0 && Math.abs(dy) <= -dx;
+    }
+    return false;
+  }
+  dist(e) { return Math.abs(e.x - this.w.robot.x) + Math.abs(e.y - this.w.robot.y); }
+  resolve(np, o = {}) {
+    const c = this.ctx;
+    if (np.and) return [...new Set(np.and.flatMap((n) => this.resolve(n, o)))];
+    if (np.pron) {
+      if (np.pron === 'there' || np.pron === 'here') throw new RobotError('“There” is a place, not a thing I can act on.');
+      const ents = c.lastEnts.filter((e) => this.w.ents.includes(e));
+      if (!ents.length) { if (o.allowEmpty) return []; throw new RobotError(`I don't know what “${np.text}” refers to — we haven't talked about anything yet.`); }
+      const r = np.pron === 'it' ? [ents[0]] : ents;
+      this.trace(`Coreference: “${np.text}” → ${r.map((e) => this.desc(e)).join(', ')}`);
+      return r;
+    }
+    if (np.name) {
+      const e = this.w.ent(c.names[np.name]);
+      if (!e) throw new RobotError(`I don't know anything called “${np.name}”.`);
+      return [e];
+    }
+    this.need('camera', `I can't tell what “${np.text}” is`);
+    const type = np.type === 'one' ? c.lastType || 'any' : np.type;
+    if (type !== 'any' && np.type !== 'one') c.lastType = type;
+    let cand = this.w.ents.filter((e) => (type === 'any' || e.type === type) && np.adjs.every((a) => this.adjMatch(e, a)));
+    if (!(np.rel && np.rel.prep === 'in') && !o.contained) cand = cand.filter((e) => !e.inBin);
+    if (np.other) cand = cand.filter((e) => !c.lastEnts.includes(e));
+    if (np.rel) {
+      const refs = this.resolve(np.rel.np, { any: true, allowEmpty: true, contained: true });
+      cand = cand.filter((e) => refs.some((r) => this.related(np.rel.prep, e, r)));
+    }
+    if (np.except) {
+      const ex = this.resolve(np.except, { any: true, allowEmpty: true, contained: true });
+      cand = cand.filter((e) => !ex.includes(e));
+    }
+    cand.sort((a, b) => this.dist(a) - this.dist(b));
+    if (!cand.length) { if (o.allowEmpty) return []; throw new RobotError(`I can't see any ${np.text.replace(/^(the|a|an|all|every|each|any|some|both) (of )?(the )?/, '')} here.`); }
+    let r;
+    if (np.super) { if (np.super === 'farthest') cand.reverse(); r = cand.slice(0, np.num || 1); }
+    else if (np.num != null) { if (cand.length < np.num && !o.any) throw new RobotError(`You said ${np.num}, but I only see ${cand.length}.`); r = cand.slice(0, np.num); }
+    else if (np.quant === 'all' || np.quant === 'both' || np.plural || o.any) r = cand;
+    else if (np.quant === 'any' || np.det === 'a' || cand.length === 1) r = [cand[0]];
+    else throw new Clarify(np, cand);
+    if (!o.any) this.trace(`Reference: “${np.text}” → ${r.map((e) => this.desc(e)).join(', ')}`);
+    return r;
+  }
+  refer(np) { const r = this.resolve(np); this.ctx.lastEnts = r; return r; }
+  one(np) { const r = this.resolve(np); return r[0]; }
+
+  // ---------- low-level motion
+  async faceDir(d) {
+    const r = this.w.robot;
+    if (r.dir === d) return;
+    this.need('wheels', 'I need to turn');
+    r.dir = d; await this.tick(160);
+  }
+  async faceCell(x, y) {
+    const r = this.w.robot, dx = x - r.x, dy = y - r.y;
+    if (!dx && !dy) return;
+    await this.faceDir(Math.abs(dx) >= Math.abs(dy) ? (dx > 0 ? 1 : 3) : (dy > 0 ? 2 : 0));
+  }
+  syncHeld() { const r = this.w.robot; if (r.holding) { r.holding.x = r.x; r.holding.y = r.y; } }
+  async walk(goal, ignore) {
+    const path = this.w.path(goal, ignore);
+    if (!path) throw new RobotError("I can't find a way there — something is blocking the route." + (this.w.ents.some((e) => e.type === 'door' && !e.open) ? ' (Is a door closed?)' : ''));
+    if (path.length) this.need('wheels', 'I planned a route');
+    for (const c of path) {
+      await this.faceCell(c.x, c.y);
+      this.w.robot.x = c.x; this.w.robot.y = c.y; this.syncHeld();
+      await this.tick();
+    }
+  }
+  async approachCell(x, y, onto, ignore) {
+    if (onto) await this.walk((cx, cy) => cx === x && cy === y, ignore);
+    else { await this.walk((cx, cy) => Math.abs(cx - x) + Math.abs(cy - y) === 1, ignore); await this.faceCell(x, y); }
+  }
+  async approach(e, adjacent) {
+    if (e.held) return;
+    await this.approachCell(e.x, e.y, !this.w.solid(e) && !adjacent && !e.inBin);
+    this.ctx.lastPlace = { x: e.x, y: e.y };
+  }
+
+  // ---------- skills
+  async pickOne(e) {
+    const r = this.w.robot;
+    this.need('arm', `I'd love to grab ${this.desc(e)}`);
+    if (e.held) return;
+    if (r.holding) throw new RobotError(`My gripper is full — I'm already holding ${this.desc(r.holding)}. I can only carry one thing.`);
+    if (!CARRY.has(e.type)) throw new RobotError(`I can't lift ${this.desc(e)} — it's bolted down.`);
+    await this.approachCell(e.x, e.y, false);
+    if (e.inBin) { const b = this.w.ent(e.inBin); b.contents = b.contents.filter((i) => i !== e.id); e.inBin = null; }
+    e.held = true; r.holding = e; this.syncHeld();
+    this.hooks.event?.('pick', e);
+    await this.tick(260);
+  }
+  async dropAt(cell, obj) {
+    const r = this.w.robot;
+    if (this.w.blocker(cell.x, cell.y, obj)) throw new RobotError("I can't put it there — that spot is taken.");
+    await this.approachCell(cell.x, cell.y, false);
+    obj.held = false; r.holding = null; obj.x = cell.x; obj.y = cell.y;
+    this.ctx.lastPlace = { ...cell };
+    this.hooks.event?.('drop', obj);
+    await this.tick(260);
+  }
+  async drop() {
+    const r = this.w.robot;
+    this.need('arm', 'Dropping needs a gripper');
+    if (!r.holding) throw new RobotError("I'm not holding anything.");
+    const order = [r.dir, (r.dir + 1) % 4, (r.dir + 3) % 4, (r.dir + 2) % 4];
+    const d = order.map((i) => DIRS[i]).find((d) => !this.w.blocker(r.x + d.x, r.y + d.y));
+    if (!d) throw new RobotError('There is no free spot around me to drop this.');
+    await this.dropAt({ x: r.x + d.x, y: r.y + d.y }, r.holding);
+  }
+  async deliver(obj, dest) {
+    const r = this.w.robot;
+    let cell = null, bin = null;
+    if (dest.np.pron === 'there' || dest.np.pron === 'here') {
+      cell = this.ctx.lastPlace;
+      if (!cell) throw new RobotError("I don't know where “there” is — we haven't talked about a place yet.");
+      this.trace(`Coreference: “there” → tile (${cell.x},${cell.y})`);
+      const b = this.w.at(cell.x, cell.y).find((e) => e.type === 'bin');
+      if (b) bin = b;
+      else if (this.w.blocker(cell.x, cell.y, obj)) cell = this.freeNear(cell, obj, 'next_to');
+    } else {
+      const d = this.one(dest.np);
+      let prep = dest.prep;
+      if (['to', 'at', 'into', 'onto'].includes(prep)) prep = d.type === 'bin' ? 'in' : !this.w.solid(d) ? 'on' : 'next_to';
+      if (prep === 'in') { if (d.type !== 'bin') throw new RobotError(`I can't put things inside ${this.desc(d)}.`); bin = d; }
+      else if (prep === 'on') {
+        if (d.type === 'bin') bin = d;
+        else if (this.w.solid(d)) throw new RobotError(`I can't balance things on top of ${this.desc(d)}.`);
+        else cell = { x: d.x, y: d.y };
+      } else cell = this.freeNear(d, obj, prep);
+    }
+    if (bin) {
+      await this.approachCell(bin.x, bin.y, false);
+      obj.held = false; r.holding = null; obj.inBin = bin.id; obj.x = bin.x; obj.y = bin.y; bin.contents.push(obj.id);
+      this.ctx.lastPlace = { x: bin.x, y: bin.y };
+      this.hooks.event?.('bin', obj);
+      await this.tick(260);
+    } else await this.dropAt(cell, obj);
+  }
+  freeNear(d, obj, prep) {
+    const only = { left_of: [3], right_of: [1], north_of: [0], south_of: [2], east_of: [1], west_of: [3] }[prep] || [0, 1, 2, 3];
+    let best = null, bl = Infinity;
+    for (const i of only) {
+      const c = { x: d.x + DIRS[i].x, y: d.y + DIRS[i].y };
+      if (this.w.blocker(c.x, c.y, obj)) continue;
+      const p = this.w.path((x, y) => Math.abs(x - c.x) + Math.abs(y - c.y) === 1 && !(x === c.x && y === c.y));
+      if (p && p.length < bl) { bl = p.length; best = c; }
+    }
+    if (!best) throw new RobotError('There is no free spot there that I can reach.');
+    return best;
+  }
+  async pressButton(b) {
+    this.need('arm', 'Pressing needs a gripper');
+    await this.approachCell(b.x, b.y, false);
+    const door = this.w.ent(b.link);
+    if (door) {
+      const r = this.w.robot;
+      if (door.open && (this.w.at(door.x, door.y).some((e) => e !== door) || (r.x === door.x && r.y === door.y))) throw new RobotError('Something is standing in the doorway — the door refuses to close.');
+      door.open = !door.open;
+      this.hooks.event?.('door', door);
+      this.out(`*click* — ${this.desc(door)} is now ${door.open ? 'open' : 'closed'}.`);
+    } else this.out('*click* — nothing seems to happen.');
+    await this.tick(300);
+  }
+  async setDoor(d, open) {
+    if (!!d.open === open) return this.out(`${this.desc(d)} is already ${open ? 'open' : 'closed'}.`);
+    const b = this.w.ents.find((e) => e.type === 'button' && e.link === d.id);
+    if (!b) throw new RobotError(`I can't find a button that controls ${this.desc(d)}.`);
+    this.trace(`Planning: to ${open ? 'open' : 'close'} the door I must press ${this.desc(b)}`);
+    await this.pressButton(b);
+  }
+  async setLamp(l, on) {
+    this.need('arm', 'Flipping a switch needs a gripper');
+    if (on != null && !!l.on === on) return this.out(`${this.desc(l)} is already ${on ? 'on' : 'off'}.`);
+    await this.approachCell(l.x, l.y, false);
+    l.on = !l.on;
+    this.hooks.event?.('lamp', l);
+    await this.tick(260);
+  }
+  blockName(b) { return b === 'wall' ? 'a wall' : this.has('camera') ? this.desc(b) : 'something'; }
+
+  // ---------- interpreter
+  async exec(a) {
+    const w = this.w, r = w.robot, c = this.ctx;
+    switch (a.act) {
+      case 'move': {
+        this.need('wheels', 'Moving needs wheels');
+        let d = r.dir;
+        if (a.dir === 'back') d = (r.dir + 2) % 4;
+        else if (a.dir === 'left') d = (r.dir + 3) % 4;
+        else if (a.dir === 'right') d = (r.dir + 1) % 4;
+        else if (a.dir === 'around') d = (r.dir + 2) % 4;
+        else if (a.dir !== 'forward') d = DIRS.findIndex((x) => x.name === a.dir);
+        if (a.dir !== 'back') await this.faceDir(d);
+        for (let i = 0; i < a.n; i++) {
+          const b = w.blocker(r.x + DIRS[d].x, r.y + DIRS[d].y);
+          if (b) throw new RobotError(`Bump! ${this.blockName(b)} is in my way${i ? ` after ${i} step${i > 1 ? 's' : ''}` : ''}.`);
+          r.x += DIRS[d].x; r.y += DIRS[d].y; this.syncHeld();
+          await this.tick();
+        }
+        break;
+      }
+      case 'turn': {
+        this.need('wheels', 'Turning needs wheels');
+        const ci = DIRS.findIndex((x) => x.name === a.dir);
+        if (ci >= 0) { await this.faceDir(ci); break; }
+        const steps = a.dir === 'around' || a.dir === 'back' ? 2 * a.n : a.n;
+        for (let i = 0; i < steps; i++) await this.faceDir((r.dir + (a.dir === 'left' ? 3 : 1)) % 4);
+        break;
+      }
+      case 'face': { const e = this.refer(a.np)[0]; await this.faceCell(e.x, e.y); break; }
+      case 'goto': {
+        if (a.np.pron === 'there' || a.np.pron === 'here') {
+          if (!c.lastPlace) throw new RobotError("I don't know where “there” is yet.");
+          this.trace(`Coreference: “there” → tile (${c.lastPlace.x},${c.lastPlace.y})`);
+          await this.approachCell(c.lastPlace.x, c.lastPlace.y, !w.blocker(c.lastPlace.x, c.lastPlace.y));
+          break;
+        }
+        const e = this.refer(a.np)[0];
+        if (e.held) { this.out(`I'm holding ${this.desc(e)} — I'm already there!`); break; }
+        if (e.type === 'door' && !e.open && a.prep === 'through') throw new RobotError(`${this.desc(e)} is closed.`);
+        await this.approach(e, a.prep === 'next_to' || a.prep === 'near');
+        break;
+      }
+      case 'home': await this.walk((x, y) => x === w.home.x && y === w.home.y); break;
+      case 'find': {
+        const e = this.refer(a.np)[0];
+        await this.approach(e, true);
+        this.out(`Found ${this.desc(e)}.`);
+        break;
+      }
+      case 'pick': {
+        this.need('arm', 'Picking things up needs a gripper');
+        const ents = this.refer(a.np);
+        for (const e of ents) await this.pickOne(e);
+        break;
+      }
+      case 'drop': {
+        if (a.np) { const e = this.one(a.np); if (!e.held) throw new RobotError(`I'm not holding ${this.desc(e)}.`); }
+        await this.drop();
+        break;
+      }
+      case 'put': {
+        this.need('arm', 'Moving things needs a gripper');
+        let objs;
+        if (a.np) objs = this.refer(a.np);
+        else { if (!r.holding) throw new RobotError("I'm not holding anything to put down."); objs = [r.holding]; }
+        if (a.dest.np && !a.dest.np.pron) {
+          const d = this.resolve(a.dest.np, { any: true, allowEmpty: true })[0];
+          if (d && d.type === 'bin') objs = objs.filter((o) => o.inBin !== d.id);
+          objs = objs.filter((o) => o !== d);
+        }
+        objs = objs.slice().sort((x, y) => (y.held ? 1 : 0) - (x.held ? 1 : 0));
+        for (const o of objs) { await this.pickOne(o); await this.deliver(o, a.dest); }
+        c.lastEnts = objs.length ? objs : c.lastEnts;
+        break;
+      }
+      case 'press': {
+        const e = this.refer(a.np)[0];
+        if (e.type === 'button') await this.pressButton(e);
+        else if (e.type === 'lamp') await this.setLamp(e, null);
+        else if (e.type === 'door') await this.setDoor(e, !e.open);
+        else { this.need('arm', 'Pressing needs a gripper'); await this.approach(e, true); this.out(`I poke ${this.desc(e)}. Nothing happens.`); }
+        break;
+      }
+      case 'switch': {
+        const e = a.np ? this.refer(a.np)[0] : this.refer({ adjs: [], type: a.door ? 'door' : 'lamp', det: 'a', text: a.door ? 'door' : 'lamp' })[0];
+        if (e.type === 'door') await this.setDoor(e, a.on);
+        else if (e.type === 'lamp' && !a.door) await this.setLamp(e, a.on);
+        else if (e.type === 'button') await this.pressButton(e);
+        else throw new RobotError(`I don't know how to ${a.door ? (a.on ? 'open' : 'close') : 'switch'} ${this.desc(e)}.`);
+        break;
+      }
+      case 'paint': {
+        this.need('sprayer', 'Painting needs paint');
+        for (const e of this.refer(a.np)) {
+          await this.approach(e, false);
+          e.color = a.color;
+          this.hooks.event?.('paint', e);
+          await this.tick(300);
+        }
+        break;
+      }
+      case 'say': this.need('speaker', "I'd say it"); this.out(a.text, 'speech'); await this.tick(300); break;
+      case 'dance': this.hooks.event?.('dance'); for (let i = 0; i < 4; i++) { r.dir = (r.dir + 1) % 4; await this.tick(140); } break;
+      case 'wait': await this.tick(500); break;
+      case 'social':
+        this.hooks.event?.(a.kind === 'insult' ? 'sad' : 'happy');
+        this.out({ greet: 'Hello! Bolt online and ready for instructions.', thanks: "You're welcome!", praise: 'Beep boop! Happy to help. 😊', insult: 'Sad beep… I only know what my parts let me know. 😢' }[a.kind], 'speech');
+        break;
+      case 'negated': this.trace('Negation: instruction cancelled'); this.out(`Understood — I will NOT “${a.text.replace(/^(do not|never) /, '')}”.`); break;
+      case 'if': {
+        const v = this.evalCond(a.cond);
+        this.trace(`Condition “${a.cond.text}” → ${v ? 'TRUE' : 'FALSE'}`);
+        if (v) await this.runList(a.then); else if (a.else) await this.runList(a.else);
+        break;
+      }
+      case 'repeat': for (let i = 0; i < Math.min(a.n, 20); i++) await this.runList(a.body); break;
+      case 'macro': this.stats.macroUsed = true; await this.runList(a.body); break;
+      case 'define':
+        c.macros[a.name] = a.body; this.stats.taught++;
+        this.out(`Learned a new word! From now on “${a.name}” means “${a.body}”.`);
+        this.hooks.event?.('happy');
+        break;
+      case 'forget':
+        if (c.macros[a.name]) { delete c.macros[a.name]; this.out(`Forgot “${a.name}”.`); }
+        else if (a.name in c.names) { delete c.names[a.name]; this.out(`Forgot the name “${a.name}”.`); }
+        else this.out(`I never knew “${a.name}” anyway.`);
+        break;
+      case 'name': {
+        const e = this.refer(a.np)[0];
+        for (const k of Object.keys(c.names)) if (c.names[k] === e.id) delete c.names[k];
+        const old = this.desc({ ...e, name: null });
+        c.names[a.name] = e.id; e.name = a.name;
+        this.out(`OK — ${old} is now called “${a.name}”.`);
+        break;
+      }
+      case 'again': throw new RobotError("There's nothing to repeat yet.");
+      case 'query': await this.query(a); break;
+      default: throw new RobotError(`I parsed “${a.act}” but have no skill for it yet.`);
+    }
+  }
+  evalCond(cd) {
+    let v;
+    const ents = this.resolve(cd.np, { any: true, allowEmpty: true, contained: true });
+    if (cd.kind === 'holding') v = ents.some((e) => e.held);
+    else if (cd.kind === 'exists') v = ents.length > 0;
+    else if (cd.adj) v = ents.some((e) => this.adjMatch(e, cd.adj));
+    else { const refs = this.resolve(cd.rel.np, { any: true, allowEmpty: true, contained: true }); v = ents.some((e) => refs.some((r) => this.related(cd.rel.prep, e, r))); }
+    return cd.neg ? !v : v;
+  }
+  async query(a) {
+    const w = this.w, r = w.robot;
+    this.stats.asked.add(a.q);
+    const all = (np) => this.resolve(np, { any: true, allowEmpty: true, contained: true });
+    const noun = (np) => (np.text || 'that').replace(/^(the|a|an|any|some) /, '');
+    switch (a.q) {
+      case 'where': {
+        const ents = all(a.np);
+        if (!ents.length) return this.speak(`I can't see any ${noun(a.np)}.`);
+        this.ctx.lastEnts = ents;
+        return this.speak(ents.map((e) => `${this.desc(e).replace(/^t/, 'T')} is ${this.whereText(e)}.`).join(' '));
+      }
+      case 'count': { const n = all(a.np).length; return this.speak(n ? `I count ${n}.` : 'None at all.'); }
+      case 'color': {
+        const ents = all(a.np);
+        if (!ents.length) return this.speak(`I can't see any ${noun(a.np)}.`);
+        this.ctx.lastEnts = ents;
+        return this.speak(ents.length === 1 ? `It is ${ents[0].color || 'plain metal'}.` : `I see ${ents.length}: ${ents.map((e) => e.color || 'plain').join(', ')}.`);
+      }
+      case 'exists': { const ents = all(a.np); if (ents.length) this.ctx.lastEnts = ents; return this.speak(ents.length ? `Yes — I see ${this.listing(ents)}.` : `No, I don't see any ${noun(a.np)}.`); }
+      case 'holdq': return this.speak(all(a.np).some((e) => e.held) ? 'Yes.' : r.holding ? `No, I'm holding ${this.desc(r.holding)}.` : "No, my gripper is empty.");
+      case 'is': {
+        const ents = all(a.np);
+        if (!ents.length) return this.speak(`I can't see any ${noun(a.np)}.`);
+        const v = this.evalCond({ kind: 'is', np: a.np, adj: a.adj, rel: a.rel, neg: a.neg });
+        return this.speak(v ? 'Yes.' : 'No.');
+      }
+      case 'whatrel': {
+        const refs = all(a.np);
+        const ents = w.ents.filter((e) => refs.some((x) => this.related(a.prep, e, x)));
+        return this.speak(ents.length ? `I see ${this.listing(ents)} there.` : 'Nothing.');
+      }
+      case 'see': this.need('camera', "I can't see a thing"); return this.speak(`I see ${this.listing(w.ents.filter((e) => !e.inBin))}.`);
+      case 'holding': return this.speak(r.holding ? `I'm holding ${this.desc(r.holding)}.` : 'My gripper is empty.');
+      case 'who': return this.speak(`I'm Bolt, a robot built from ${w.parts.size} part${w.parts.size === 1 ? '' : 's'}. I understand language with hand-made rules — no neural network inside!`);
+      case 'whereami': return this.speak(`I'm at column ${r.x + 1}, row ${r.y + 1}, facing ${DIRS[r.dir].name}.`);
+      case 'help': return this.out('With my current parts you can try: ' + [...w.parts].map((p) => PARTS[p].try).join(' · '));
+    }
+  }
+  async runList(list) { for (const a of list) await this.exec(a); }
+
+  async run(actions) {
+    for (let i = 0; i < actions.length; i++) {
+      try { await this.exec(actions[i]); } catch (e) {
+        if (e instanceof Clarify) {
+          this.ctx.pending = { actions: actions.slice(i), np: e.np };
+          this.out(`Which ${e.np.type === 'one' || e.np.type === 'any' ? 'one' : e.np.type}? I see ${this.listing(e.cands)}.`, 'ask');
+          this.hooks.event?.('ask');
+          return 'ask';
+        }
+        if (e instanceof RobotError) { this.out(e.message, 'error'); this.hooks.event?.('error'); return 'error'; }
+        throw e;
+      }
+    }
+    return 'ok';
+  }
+
+  // entry point: one line typed by the player
+  async command(text) {
+    const c = this.ctx, env = { macros: this.has('memory') ? c.macros : {}, names: this.has('memory') ? c.names : {} };
+    if (c.pending) {
+      const frag = parseFragment(text, env);
+      const pend = c.pending; c.pending = null;
+      if (frag && !frag.np.and && !frag.np.name) {
+        const f = frag.np, np = pend.np;
+        if (f.pron) { if (f.pron !== 'it' && f.pron !== 'them') return this.command(text); np.det = 'a'; }
+        else {
+          np.adjs.push(...f.adjs);
+          for (const k of ['super', 'quant', 'num', 'rel', 'except', 'other']) if (f[k] != null) np[k] = f[k];
+          if (f.det === 'a') np.det = 'a';
+          if (f.plural) np.plural = true;
+          if (f.type && f.type !== 'one' && f.type !== 'any') np.type = f.type;
+          np.text = f.text.replace(/\b(ones?)\b/, np.type === 'one' ? 'one' : np.type) ;
+        }
+        this.stats.clarified++;
+        this.hooks.parsed?.({ ok: true, tokens: frag.tokens, notes: ['Clarification: your answer was merged into the pending instruction'], needs: new Map(), actions: pend.actions });
+        return this.run(pend.actions);
+      }
+    }
+    const p = parse(text, env);
+    this.hooks.parsed?.(p);
+    if (!p.ok) { this.out(p.error, 'error'); this.hooks.event?.('error'); return 'error'; }
+    for (const [mod, why] of p.needs) {
+      if (!this.has(mod)) {
+        this.out(`I noticed ${why}, but I have no ${PARTS[mod].name} ${PARTS[mod].icon} installed to handle that.`, 'error');
+        this.hooks.event?.('error');
+        return 'missing';
+      }
+    }
+    let actions = p.actions;
+    if (actions.some((a) => a.act === 'again')) {
+      if (!c.lastCommand) { this.out("There's nothing to repeat yet.", 'error'); return 'error'; }
+      this.trace(`Memory: “again” → “${c.lastCommand}”`);
+      const again = parse(c.lastCommand, env);
+      actions = actions.flatMap((a) => (a.act === 'again' ? again.actions : [a]));
+    } else if (!actions.every((a) => a.act === 'define' || a.act === 'query' || a.act === 'social')) c.lastCommand = text;
+    this.stats.commands++;
+    this.hooks.beforeRun?.();
+    return this.run(actions);
+  }
+}
