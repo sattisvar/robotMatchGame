@@ -1,0 +1,120 @@
+// Missions. Each one hands the player a new part (body part or language chip) to install.
+const pad = (color) => ({ type: 'pad', color });
+const ball = (color, size) => ({ type: 'ball', color, ...(size ? { size } : {}) });
+const crate = (color) => ({ type: 'crate', color });
+const BIN = { type: 'bin', color: null }, LAMP = { type: 'lamp', color: null, on: false }, PLANT = { type: 'plant', color: null };
+const BATT = { type: 'battery', color: null };
+const onPad = (w, key) => { const p = w.byKey(key); return w.robot.x === p.x && w.robot.y === p.y; };
+const inBin = (w, key) => !!w.byKey(key).inBin;
+
+export const LEVELS = [
+  {
+    id: 'steps', title: 'First Steps', part: ['wheels'], par: 2,
+    brief: 'Bolt is just a box on the floor. Install the Wheels, then drive onto the green pad.',
+    goalText: 'Stand on the green pad',
+    hints: ['go forward 4', 'turn left', 'go north 2', 'move back 1'],
+    map: ['.......', '.....g.', '.......', '.R.....', '.......'], dir: 1,
+    legend: { g: pad('green') },
+    goal: (w) => onPad(w, 'g'),
+  },
+  {
+    id: 'eyes', title: 'Eyes Open', part: ['camera'], par: 1,
+    brief: 'Counting tiles is tedious. With a Camera Eye, Bolt can recognise objects — so you can name a destination instead. Reach the blue pad.',
+    goalText: 'Stand on the blue pad',
+    hints: ['go to the blue pad', 'go to the plant', 'face the red pad'],
+    map: ['...r#..b.', '....#....', '.R..#.t..', '.........', '....#....'], dir: 1,
+    legend: { r: pad('red'), b: pad('blue'), t: PLANT },
+    goal: (w) => onPad(w, 'b'),
+  },
+  {
+    id: 'hand', title: 'A Helping Hand', part: ['arm'], par: 1,
+    brief: 'A gripper arm lets Bolt change the world. Notice how one verb can carry two things: an object and a destination. Get the battery into the bin.',
+    goalText: 'Battery inside the bin',
+    hints: ['put the battery in the bin', 'pick up the ball', 'drop it'],
+    map: ['........', '.q...o..', '........', '.R....n.', '........'], dir: 1,
+    legend: { q: BATT, o: ball('red'), n: BIN },
+    goal: (w) => inBin(w, 'q'),
+  },
+  {
+    id: 'speak', title: 'Speak Up', part: ['speaker'], par: 2,
+    brief: 'Understanding goes both ways. With a Speaker, Bolt can answer questions about what it sees. Ask two different kinds of question.',
+    goalText: 'Get answers to 2 different kinds of question',
+    hints: ['what do you see?', 'where is the battery?', 'how many balls are there?', 'what color is the crate?', 'is the lamp on?'],
+    map: ['........', '.o..c.l.', '........', '.R..o.q.', '..n.....'], dir: 1,
+    legend: { o: ball('red'), c: crate('yellow'), l: LAMP, q: BATT, n: BIN },
+    goal: (w, s) => s.asked.size >= 2,
+  },
+  {
+    id: 'chain', title: 'Chain Reaction', part: ['sequencer'], par: 1,
+    brief: 'The door only opens when the button is pressed. The Sequencer Chip splits a sentence into clauses (“and”, “then”, “after”), so one instruction can hold a whole plan.',
+    goalText: 'Stand on the green pad behind the door',
+    hints: ['press the button then go to the green pad', 'go to the green pad after you open the door'],
+    map: ['....#...', '.u..#.g.', '....D...', '.R..#...', '....#...'], dir: 1,
+    legend: { u: { type: 'button', color: 'red', door: 'D' }, D: { type: 'door', color: null, open: false }, g: pad('green') },
+    goal: (w) => onPad(w, 'g'),
+  },
+  {
+    id: 'it', title: 'What is “it”?', part: ['coref'], par: 2,
+    brief: 'Humans hate repeating themselves. The Coreference Chip tracks what “it”, “there” and “the other one” point to. Also try an ambiguous order like “pick up the ball” — Bolt will ask back. Goal: red ball in the bin, battery on the yellow pad.',
+    goalText: 'Red ball in the bin · battery on the yellow pad',
+    hints: ['pick up the ball', 'the red one', 'put it in the bin', 'pick up the battery, take it to the yellow pad and drop it there'],
+    map: ['........', '.o...n..', '....b...', '.R......', '.q....y.'], dir: 1,
+    legend: { o: ball('red'), b: ball('blue'), n: BIN, q: BATT, y: pad('yellow') },
+    goal: (w) => { const q = w.byKey('q'), y = w.byKey('y'); return inBin(w, 'o') && !q.held && q.x === y.x && q.y === y.y; },
+  },
+  {
+    id: 'where', title: 'Where Exactly?', part: ['spatial'], par: 1,
+    brief: 'Three identical crates — colour will not help. The Spatial Reasoner understands relations like “next to”, “nearest” and “left of”. Move the crate that stands next to the lamp onto the green pad.',
+    goalText: 'The crate next to the lamp → onto the green pad',
+    hints: ['put the crate next to the lamp on the green pad', 'go to the nearest crate', 'what is next to the lamp?'],
+    map: ['.........', '.c.....l.', '...c..k..', '.R.......', '....g....'], dir: 1,
+    legend: { c: crate('gray'), k: crate('gray'), l: LAMP, g: pad('green') },
+    goal: (w) => { const k = w.byKey('k'), g = w.byKey('g'); return !k.held && k.x === g.x && k.y === g.y; },
+  },
+  {
+    id: 'all', title: 'All Together Now', part: ['quant'], par: 1,
+    brief: 'One ball at a time is slow. The Quantifier Unit understands sets: “all”, “every”, “both”, “two”, “except”. Put every red ball in the bin — but leave the blue ones out.',
+    goalText: 'All red balls in the bin, no blue ones',
+    hints: ['put all the red balls in the bin', 'put every ball except the blue ones in the bin', 'how many balls are in the bin?'],
+    map: ['.........', '.o..b..o.', '....n....', '.R.....b.', '...o.....'], dir: 1,
+    legend: { o: ball('red'), b: ball('blue'), n: BIN },
+    goal: (w) => w.ents.filter((e) => e.type === 'ball').every((e) => !!e.inBin === (e.color === 'red')),
+  },
+  {
+    id: 'if', title: 'What If…', part: ['logic'], par: 1,
+    brief: 'The lamp is faulty: it flickers to a random state the moment Bolt starts working. Lamp ON → Bolt must end on the red pad. Lamp OFF → the blue pad. With the Logic Core one instruction can cover both cases.',
+    goalText: 'Lamp on → red pad · lamp off → blue pad',
+    hints: ['if the lamp is on, go to the red pad, otherwise go to the blue pad', 'repeat 2 times: go forward 1 and turn left'],
+    map: ['.........', '.r.....b.', '....l....', '.........', '....R....'], dir: 0,
+    legend: { r: pad('red'), b: pad('blue'), l: LAMP },
+    onFirstCommand: (w) => { w.byKey('l').on = Math.random() < 0.5; },
+    goal: (w, s) => s.commands > 0 && onPad(w, w.byKey('l').on ? 'r' : 'b'),
+  },
+  {
+    id: 'learn', title: 'New Words', part: ['memory'], par: 2,
+    brief: 'Bolt’s vocabulary is fixed… unless it can learn. With the Memory Bank you can teach a brand-new word, then use it. Teach Bolt a word and use it to get every ball into the bin.',
+    goalText: 'Teach a new word, then use it to bin all the balls',
+    hints: ['tidy means put all the balls in the bin', 'tidy', 'call the bin bob', 'again'],
+    map: ['.........', '.o.....b.', '....n....', '.R.......', '...b...o.'], dir: 1,
+    legend: { o: ball('red'), b: ball('blue'), n: BIN },
+    goal: (w, s) => s.macroUsed && w.ents.filter((e) => e.type === 'ball').every((e) => e.inBin),
+  },
+  {
+    id: 'paint', title: 'Paint Job', part: ['sprayer', 'fuzzy'], par: 1,
+    brief: 'Final upgrades: a Paint Sprayer, and a Fuzzy Matcher that repairs typos using edit distance. Paint every crate blue — spelling optional!',
+    goalText: 'All crates painted blue',
+    hints: ['piant all the craets blue', 'paint the crate next to the lamp green', 'make the red one pink'],
+    map: ['.........', '.c...c...', '.......l.', '.R..c....', '.........'], dir: 1,
+    legend: { c: crate('red'), l: LAMP },
+    goal: (w) => w.ents.filter((e) => e.type === 'crate').every((e) => e.color === 'blue'),
+  },
+  {
+    id: 'sandbox', title: 'Sandbox', part: [], par: 0, sandbox: true,
+    brief: 'Bolt is complete. No goal here — experiment! Stack up long sentences, teach words, switch parts off in the workshop and watch what breaks.',
+    goalText: 'Free play',
+    hints: ['put every ball except the blue ones in the bin then paint the bin pink', 'if the door is closed, open it and go to the purple pad', 'paint the crate next to the lamp green', 'party means dance twice and say woohoo', 'what is in the bin?'],
+    map: ['......#....', '.o..c.#..p.', '...l..D....', '.b....#.t..', '..n.u.#..k.', '.R..o.#q...', '......#....'], dir: 1,
+    legend: { o: ball('red'), b: ball('blue', 'big'), c: crate('yellow'), k: crate('red'), l: LAMP, n: BIN, t: PLANT, q: BATT, p: pad('purple'), u: { type: 'button', color: 'red', door: 'D' }, D: { type: 'door', color: null, open: false } },
+    goal: () => false,
+  },
+];
