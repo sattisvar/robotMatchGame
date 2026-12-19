@@ -31,3 +31,14 @@ Solves every mission through the language engine and checks ~25 extra sentences.
 - `js/levels.js` — the 11 missions + sandbox
 - `js/render.js` — three.js view · `js/main.js` — UI
 - `vendor/` — three.js r170 (MIT)
+
+## CrazyGames build
+
+```bash
+node tools/build-crazygames.mjs
+```
+
+Writes `dist/crazygames/` and `dist/bolt-crazygames.zip` (upload this). The build only adds the
+CrazyGames SDK v3 script tag; `js/platform.js` then reports loading/gameplay events, saves progress
+through the portal, and requests a mid-game ad between missions (from mission 3 on).
+On any other host the wrapper is a no-op.

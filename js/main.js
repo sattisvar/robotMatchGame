@@ -2,17 +2,18 @@ import { World, Brain, PARTS } from './sim.js';
 import { LEVELS } from './levels.js';
 import { outline } from './nlp.js';
 import { View } from './render.js';
+import { platform } from './platform.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const TAG_COLOR = { VERB: '#ff8a3d', NOUN: '#3dd68c', ADJ: '#60a5fa', SUPER: '#60a5fa', DET: '#8b93b8', QUANT: '#f5c518', NUM: '#f5c518', PREP: '#c084fc', DIR: '#2dd4bf', SEP: '#f472b6', PRON: '#f472b6', LOGIC: '#a78bfa', WH: '#fb7185', COND: '#a78bfa', UNK: '#ff6b6b', MACRO: '#f76b15', NAME: '#f76b15', FILLER: '#5f6788', SOCIAL: '#fb7185', PART: '#ff8a3d', NEG: '#ff6b6b' };
 
 let save = { stars: {}, done: 0 };
-try { save = { ...save, ...JSON.parse(localStorage.getItem('bolt-save') || '{}') }; } catch { /* storage unavailable */ }
-const persist = () => { try { localStorage.setItem('bolt-save', JSON.stringify(save)); } catch { /* ignore */ } };
+const persist = () => platform.store('bolt-save', JSON.stringify(save));
 
 const view = new View($('view'));
-let level, li = 0, world, brain, busy = false, won = false, speed = 1, bubbleTimer;
+let level, li = 0, world, brain, busy = false, won = false, speed = 1, bubbleTimer, playing = false;
+const setPlaying = (on) => { if (on !== playing) { playing = on; if (on) platform.gameplayStart(); else platform.gameplayStop(); } };
 const history = []; let hpos = 0;
 
 function log(text, kind) {
@@ -95,6 +96,7 @@ async function submit(text) {
   busy = true; $('form').classList.add('busy');
   history.push(text); hpos = history.length;
   log(text, 'you');
+  setPlaying(true);
   try { await brain.command(text); } catch (e) { console.error(e); log('Internal robot fault: ' + e.message, 'error'); }
   renderBrain(); renderGoal();
   busy = false; $('form').classList.remove('busy');
@@ -106,12 +108,19 @@ function win() {
   save.stars[level.id] = Math.max(save.stars[level.id] || 0, stars);
   save.done = Math.max(save.done, li + 1); persist();
   view.event('win');
+  setPlaying(false); platform.happytime();
   const next = LEVELS[li + 1];
   $('win').innerHTML = `<div class="card"><h2>Mission complete!</h2><div class="stars">${'★'.repeat(stars)}<i>${'★'.repeat(3 - stars)}</i></div>
     <p>${n} instruction${n === 1 ? '' : 's'} (par ${level.par}). ${stars < 3 ? 'Richer sentences need fewer instructions — try again for 3 stars!' : 'Perfectly phrased.'}</p>
     ${next ? `<p>Next: <b>${esc(next.title)}</b>${next.part.length ? ' — new part: ' + next.part.map((p) => PARTS[p].icon + ' ' + PARTS[p].name).join(' + ') : ''}</p>` : ''}
     <button id="again">↺ Replay</button><button id="keep">Keep playing here</button>${next ? '<button class="primary" id="go">Next mission →</button>' : ''}</div>`;
   $('win').hidden = false; renderGoal();
+}
+async function nextMission() {
+  if (busy) return;
+  // natural break between missions: the portal may show an ad here (never before the first two missions)
+  if (platform.active && li >= 2) { busy = true; await platform.adBreak(); busy = false; }
+  load(li + 1);
 }
 function showLevels() {
   $('levels').innerHTML = `<div class="card"><h2>Missions</h2><div class="lvlgrid">${LEVELS.map((l, i) => `<button data-i="${i}" ${i > save.done ? 'disabled' : ''}>${l.sandbox ? '∞' : i + 1}. ${esc(l.title)}<small>${l.sandbox ? (i > save.done ? '🔒' : 'free play') : save.stars[l.id] ? '★'.repeat(save.stars[l.id]) : i > save.done ? '🔒' : '—'}</small></button>`).join('')}</div><button class="primary" id="closelv">Close</button></div>`;
@@ -126,7 +135,7 @@ $('input').addEventListener('keydown', (e) => {
 $('hints').addEventListener('click', (e) => { if (e.target.tagName === 'BUTTON') { $('input').value = e.target.textContent; $('input').focus(); } });
 $('install').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) install(b.dataset.p); });
 $('shop').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b && !busy) install(b.dataset.p, !world.parts.has(b.dataset.p)); });
-$('win').addEventListener('click', (e) => { if (e.target.id === 'go') load(li + 1); else if (e.target.id === 'again') load(li); else if (e.target.id === 'keep') $('win').hidden = true; });
+$('win').addEventListener('click', (e) => { if (e.target.id === 'go') nextMission(); else if (e.target.id === 'again') load(li); else if (e.target.id === 'keep') $('win').hidden = true; });
 $('levels').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; if (b.id === 'closelv') $('levels').hidden = true; else load(+b.dataset.i); });
 $('levelbtn').addEventListener('click', showLevels);
 $('prev').addEventListener('click', () => { if (!busy && li > 0) load(li - 1); });
@@ -139,4 +148,8 @@ document.querySelectorAll('.tabs button').forEach((b) => b.addEventListener('cli
 }));
 
 window.__bolt = { submit, load, get world() { return world; }, get brain() { return brain; }, install, get busy() { return busy; } };
-load(Math.min(save.done, LEVELS.length - 1));
+platform.init().then(() => {
+  try { save = { ...save, ...JSON.parse(platform.load('bolt-save') || '{}') }; } catch { /* no save yet */ }
+  load(Math.min(save.done, LEVELS.length - 1));
+  platform.loadingStop();
+});
