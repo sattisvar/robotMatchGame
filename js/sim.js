@@ -32,7 +32,7 @@ export class World {
     this.def = def; this.steps = 0;
     this.h = rows.length; this.w = rows[0].length;
     this.walls = new Set(); this.ents = []; this.parts = new Set();
-    this.robot = { id: 'bot:main', type: 'robot', name: 'Bolt', x: 0, y: 0, dir: def.dir ?? 1, holding: null, energy: def.energy ?? null, parts: this.parts };
+    this.robot = { id: 'bot:main', type: 'robot', name: 'Bolt', x: 0, y: 0, dir: def.dir ?? 1, holding: null, energy: def.energy ?? null, parts: this.parts, known: new Set(), cells: new Set() };
     this.others = []; // helper robots, each with its own parts and brain
     this.radioRange = def.radioRange ?? Infinity;
     let id = 1;
@@ -40,10 +40,10 @@ export class World {
       if (ch === '#') this.walls.add(x + ',' + y);
       else if (ch === 'R') { this.robot.x = x; this.robot.y = y; }
       else if (ch !== '.') {
-        const d = def.legend[ch];
+        const d = ch === '=' ? { type: 'window', color: null } : def.legend[ch];
         if (!d) throw new Error('bad map char ' + ch);
         if (d.type === 'robot') {
-          this.others.push({ id: 'bot:' + d.name.toLowerCase(), type: 'robot', key: ch, name: def.alias?.[d.name] || d.name, tint: d.tint, x, y, dir: d.dir ?? 2, holding: null, energy: null, parts: new Set(d.parts), home: { x, y } });
+          this.others.push({ id: 'bot:' + d.name.toLowerCase(), type: 'robot', key: ch, name: def.alias?.[d.name] || d.name, tint: d.tint, x, y, dir: d.dir ?? 2, holding: null, energy: null, parts: new Set(d.parts), home: { x, y }, known: new Set(), cells: new Set() });
           return;
         }
         this.ents.push({ id: id++, key: ch, x, y, color: null, ...d, ...(d.type === 'bin' ? { contents: [] } : {}) });
@@ -51,6 +51,9 @@ export class World {
     }));
     this.robot.home = { x: this.robot.x, y: this.robot.y };
     def.init?.(this);
+    // doors and windows turn to sit in the wall they belong to
+    const wallish = (x, y) => this.walls.has(x + ',' + y) || this.ents.some((e) => (e.type === 'window' || e.type === 'door') && e.x === x && e.y === y);
+    for (const e of this.ents) if (e.type === 'window' || e.type === 'door') e.vert = (wallish(e.x, e.y - 1) || wallish(e.x, e.y + 1)) && !(wallish(e.x - 1, e.y) && wallish(e.x + 1, e.y));
     this.update();
     for (const e of this.ents) if (e.type === 'button') e.link = this.ents.find((d) => d.key === e.door)?.id;
   }
@@ -62,7 +65,28 @@ export class World {
   bot(name) { return this.all().find((b) => b.name.toLowerCase() === String(name).toLowerCase()); }
   occupied(x, y) { return this.all().some((b) => b.x === x && b.y === y) || this.at(x, y).some((e) => this.solid(e)); }
   // doors that depend on switches or pressure plates follow them; a door never closes on someone
+  // line of sight: walls and closed doors hide what is behind them, windows don't
+  opaque(x, y) { return this.walls.has(x + ',' + y) || this.at(x, y).some((e) => e.type === 'door' && !e.open); }
+  sees(r, tx, ty) {
+    const dx = tx - r.x, dy = ty - r.y, n = Math.max(Math.abs(dx), Math.abs(dy)) * 4;
+    for (let i = 1; i < n; i++) {
+      const x = Math.round(r.x + (dx * i) / n), y = Math.round(r.y + (dy * i) / n);
+      if ((x === r.x && y === r.y) || (x === tx && y === ty)) continue;
+      if (this.opaque(x, y)) return false;
+    }
+    return true;
+  }
+  // on missions with limited sight, each robot only knows what its camera has shown it so far
+  look() {
+    if (!this.def.sight) return;
+    for (const b of this.all()) {
+      if (!b.parts.has('camera')) continue;
+      for (const e of this.ents) if (!b.known.has(e.id) && (e.holder === b || this.sees(b, e.x, e.y))) b.known.add(e.id);
+      if (b === this.robot) for (let x = 0; x < this.w; x++) for (let y = 0; y < this.h; y++) if (!b.cells.has(x + ',' + y) && this.sees(b, x, y)) b.cells.add(x + ',' + y);
+    }
+  }
   update() {
+    this.look();
     for (const e of this.ents) if (e.type === 'plate') e.pressed = this.occupied(e.x, e.y);
     for (const d of this.ents) {
       if (d.type !== 'door' || !d.needs) continue;
@@ -308,6 +332,7 @@ export class Brain {
     const type = np.type === 'one' ? c.lastType || 'any' : np.type;
     if (type !== 'any' && np.type !== 'one') c.lastType = type;
     let cand = this.w.ents.filter((e) => (type === 'any' || e.type === type) && np.adjs.every((a) => this.adjMatch(e, a)));
+    if (this.w.def.sight) cand = cand.filter((e) => this.r.known.has(e.id));
     if (!(np.rel && np.rel.prep === 'in') && !o.contained) cand = cand.filter((e) => !e.inBin);
     if (np.other) cand = cand.filter((e) => !c.lastEnts.includes(e));
     if (np.rel) {
@@ -319,7 +344,7 @@ export class Brain {
       cand = cand.filter((e) => !ex.includes(e));
     }
     cand.sort((a, b) => this.dist(a) - this.dist(b));
-    if (!cand.length) { if (o.allowEmpty) return []; throw new RobotError(`I can't see any ${np.text.replace(/^(the|a|an|all|every|each|any|some|both) (of )?(the )?/, '')} here.`); }
+    if (!cand.length) { if (o.allowEmpty) return []; throw new RobotError(`I can't see any ${np.text.replace(/^(the|a|an|all|every|each|any|some|both) (of )?(the )?/, '')} here.` + (this.w.def.sight ? ' (I only know what my camera has shown me — walls and closed doors hide things, windows don’t.)' : '')); }
     let r;
     if (np.super) { if (np.super === 'farthest') cand.reverse(); r = cand.slice(0, np.num || 1); }
     else if (np.num != null) { if (cand.length < np.num && !o.any) throw new RobotError(`You said ${np.num}, but I only see ${cand.length}.`); r = cand.slice(0, np.num); }
@@ -702,7 +727,7 @@ export class Brain {
     }
     const ents = this.resolve(cd.np, { any: true, allowEmpty: true, contained: true });
     if (cd.kind === 'holding') { const h = ents.find((e) => e.held && e.holder === this.r); v = !!h; if (h) this.ctx.lastEnts = [h]; }
-    else if (cd.kind === 'exists') v = ents.length > 0;
+    else if (cd.kind === 'exists') { v = ents.length > 0; if (v) this.ctx.lastEnts = ents; }
     else if (cd.adj) { v = ents.some((e) => this.adjMatch(e, cd.adj)); if (ents.length) this.ctx.lastEnts = ents; }
     else { const refs = this.resolve(cd.rel.np, { any: true, allowEmpty: true, contained: true }); v = ents.some((e) => refs.some((r) => this.related(cd.rel.prep, e, r))); }
     return cd.neg ? !v : v;
@@ -717,7 +742,7 @@ export class Brain {
         const ents = all(a.np);
         if (!ents.length) return this.speak(`I can't see any ${noun(a.np)}.`);
         this.ctx.lastEnts = ents;
-        return this.speak(ents.map((e) => `${this.desc(e).replace(/^t/, 'T')} is ${this.whereText(e)}.`).join(' '));
+        return this.speak(ents.map((e) => `${this.desc(e).replace(/^t/, 'T')} is ${this.whereText(e)}${w.def.sight && !e.held && !w.sees(r, e.x, e.y) ? ' — I can’t see it from here, but I remember' : ''}.`).join(' '));
       }
       case 'count': { const n = all(a.np).length; return this.speak(n ? `I count ${n}.` : 'None at all.'); }
       case 'color': {
@@ -739,7 +764,7 @@ export class Brain {
         const ents = w.ents.filter((e) => refs.some((x) => this.related(a.prep, e, x)));
         return this.speak(ents.length ? `I see ${this.listing(ents)} there.` : 'Nothing.');
       }
-      case 'see': this.need('camera', "I can't see a thing"); return this.speak(`I see ${this.listing(w.ents.filter((e) => !e.inBin))}${w.all().length > 1 ? ' — and ' + w.all().filter((b) => b !== r).map((b) => b.name).join(' and ') : ''}.`);
+      case 'see': this.need('camera', "I can't see a thing"); return this.speak(`I see ${this.listing(w.ents.filter((e) => !e.inBin && (!w.def.sight || w.sees(r, e.x, e.y)))) || 'nothing'}${w.all().length > 1 ? ' — and ' + w.all().filter((b) => b !== r).map((b) => b.name).join(' and ') : ''}.`);
       case 'holding': return this.speak(r.holding ? `I'm holding ${this.desc(r.holding)}.` : 'My gripper is empty.');
       case 'who': return this.speak(`I'm ${this.name}, a robot built from ${r.parts.size} part${r.parts.size === 1 ? '' : 's'}. I understand language with hand-made rules — no neural network inside!`);
       case 'energy': return this.speak(r.energy == null ? "I'm plugged into the wall here — unlimited energy." : `I have ${r.energy - COST.speak} of ${MAX_ENERGY} kWh left${r.energy - COST.speak < 30 ? ' — I should charge soon!' : '.'}`);
@@ -774,6 +799,7 @@ export class Brain {
     return res;
   }
   async listen(text) {
+    this.w.update();
     if (this.dead) { this.out('…', 'error'); return 'dead'; }
     const c = this.ctx, env = { macros: this.has('memory') ? c.macros : {}, names: this.has('memory') ? c.names : {}, robotName: /^[a-z]+$/i.test(this.name) ? this.name.toLowerCase() : null,
       bots: this.w.all().filter((b) => b !== this.r && /^[a-z]+$/i.test(b.name)).map((b) => b.name.toLowerCase()) };

@@ -49,6 +49,7 @@ add('door gate', 'NOUN', 'door');
 add('lamp light lantern bulb', 'NOUN', 'lamp');
 add('pad mat platform marker zone spot', 'NOUN', 'pad');
 add('plate', 'NOUN', 'plate');
+add('window glass pane', 'NOUN', 'window');
 add('plant tree flower bush', 'NOUN', 'plant');
 add('thing object item stuff', 'NOUN', 'any');
 add('everything anything', 'NOUN', 'any', { all: true });
@@ -558,10 +559,10 @@ class Parser {
     const wantNP = (msg) => { const np = this.np(); if (!np) this.fail(msg + ` (found ${this.here()})`); return np; };
     const tail = () => { while (this.eat('WH', 'seeq') || this.eat('COND') || this.eat('FILLER') || this.eat('PRON', 'there') || this.eat('PRON', 'here')); };
     let node;
-    if (q === 'where') { this.eat('AUX'); node = { act: 'query', q: 'where', np: wantNP('Where is what?') }; }
+    if (q === 'where') { this.eat('AUX'); node = { act: 'query', q: 'where', np: wantNP('Where is what?') }; this.eat('AUX'); }
     else if (q === 'count') { node = { act: 'query', q: 'count', np: wantNP('How many of what?') }; this.eat('AUX'); tail(); if (this.is('PREP')) { const save = this.p; const prep = this.eat('PREP').sem; const rn = REL_PREPS.has(prep) && this.np(); if (rn) { node.np.rel = { prep, np: rn }; this.need('spatial', 'a spatial relation'); } else this.p = save; } }
     else if (q === 'energy') { this.need('gauge', 'a question about my own energy'); while (this.eat('AUX') || this.eat('COND') || this.eat('WH', 'holdq') || this.eat('LOW') || (this.is('PRON', 'you') && ++this.p) || this.eat('VERB') || this.eat('PART')); node = { act: 'query', q: 'energy' }; }
-    else if (q === 'color') { this.eat('AUX'); node = { act: 'query', q: 'color', np: wantNP('What color is what?') }; }
+    else if (q === 'color') { this.eat('AUX'); node = { act: 'query', q: 'color', np: wantNP('What color is what?') }; this.eat('AUX'); }
     else if (q === 'seeq') node = { act: 'query', q: 'exists', np: wantNP('Is there a what?') };
     else if (q === 'holdq') node = { act: 'query', q: 'holdq', np: wantNP('Am I holding what?') };
     else if (q === 'what') {

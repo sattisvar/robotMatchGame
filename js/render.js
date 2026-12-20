@@ -58,6 +58,12 @@ export class View {
       if (world.walls.has(x + ',' + y)) this.root.add(box(1, 0.9, 1, mat(0x4a5280), p.x, 0.45, p.z));
       else { const t = box(0.96, 0.06, 0.96, (x + y) % 2 ? tA : tB, p.x, -0.03, p.z); t.castShadow = false; this.root.add(t); }
     }
+    this.fog = [];
+    if (world.def.sight) for (let x = 0; x < w; x++) for (let y = 0; y < h; y++) {
+      if (world.walls.has(x + ',' + y)) continue;
+      const p = this.pos(x, y), f = box(0.98, 0.03, 0.98, mat(0x0b0e1a, { transparent: true, opacity: 0.78 }), p.x, 0.015, p.z);
+      f.castShadow = false; f.userData.key = x + ',' + y; this.root.add(f); this.fog.push(f);
+    }
     for (const e of world.ents) {
       const g = this.buildEnt(e);
       g.position.copy(this.pos(e.x, e.y));
@@ -72,7 +78,8 @@ export class View {
     });
     this.robot = this.bots[0].g;
     this.orbit.dist = Math.max(w * 1.2, h * 1.95) + 2;
-    this.orbit.az = 0;
+    // turn the camera a little when a door sits in a north–south wall, so it isn't seen edge-on
+    this.orbit.az = world.ents.some((e) => e.type === 'door' && e.vert) ? -0.5 : 0;
     this.syncParts(true);
   }
   buildEnt(e) {
@@ -82,12 +89,20 @@ export class View {
     switch (e.type) {
       case 'pad': { const p = box(0.86, 0.05, 0.86, cm, 0, 0.03, 0); p.castShadow = false; cm.emissive = new THREE.Color(HEX[e.color]); cm.emissiveIntensity = 0.25; g.add(p); break; }
       case 'plate': { const p = box(0.8, 0.08, 0.8, cm, 0, 0.05, 0); p.castShadow = false; g.add(box(0.9, 0.04, 0.9, mat(0x3a3f55), 0, 0.02, 0), p); g.userData.top = p; break; }
+      case 'window': {
+        const wm = mat(0x4a5280), glass = mat(0x9fd8ff, { transparent: true, opacity: 0.45, emissive: 0x2a6ea8, emissiveIntensity: 0.5, roughness: 0.1, metalness: 0.2 });
+        const pane = box(1, 0.52, 0.5, glass, 0, 0.54, 0); pane.castShadow = false;
+        g.add(box(1, 0.28, 1, wm, 0, 0.14, 0), box(1, 0.1, 0.7, wm, 0, 0.85, 0), pane);
+        if (e.vert) g.rotation.y = Math.PI / 2;
+        break;
+      }
       case 'button': g.add(cyl(0.3, 0.34, 0.08, mat(0x555b75), 0, 0.04, 0), cyl(0.2, 0.2, 0.1, cm, 0, 0.11, 0)); break;
       case 'door': {
         const pm = mat(0x6b7299);
-        g.add(box(0.14, 1.1, 1, pm, -0.43, 0.55, 0), box(0.14, 1.1, 1, pm, 0.43, 0.55, 0), box(1, 0.14, 1, pm, 0, 1.12, 0));
-        const panel = box(0.72, 1.0, 0.16, mat(0xf5a524, { metalness: 0.3 }), 0, 0.5, 0);
+        g.add(box(0.14, 1.1, 0.5, pm, -0.43, 0.55, 0), box(0.14, 1.1, 0.5, pm, 0.43, 0.55, 0), box(1, 0.14, 0.5, pm, 0, 1.12, 0));
+        const panel = box(0.72, 1.0, 0.22, mat(0xf5a524, { metalness: 0.3 }), 0, 0.5, 0);
         g.add(panel); g.userData.panel = panel;
+        if (e.vert) g.rotation.y = Math.PI / 2;
         break;
       }
       case 'crate': g.add(box(0.62, 0.62, 0.62, cm, 0, 0.31, 0), box(0.66, 0.08, 0.66, mat(0x3a3f55), 0, 0.31, 0)); break;
@@ -180,12 +195,13 @@ export class View {
     }
     for (const e of w.ents) {
       const g = this.ents.get(e.id);
+      if (w.def.sight) g.visible = w.robot.known.has(e.id);
       let tp = this.pos(e.x, e.y), ts = 1;
       if (e.held) { const hb = this.bots.find((b) => b.r === e.holder) || this.bots[0], R = hb.g, lift = hb.lift || 0; tp = R.position.clone().add(new THREE.Vector3(0.46, 0.5 + lift * 1.4, -0.66).multiplyScalar(R.scale.x / 1.4).applyAxisAngle(new THREE.Vector3(0, 1, 0), R.rotation.y)); ts = 0.6; }
       else if (e.inBin) { tp.y = 0.15; ts = 0.45; }
       g.position.lerp(tp, e.held ? Math.min(1, k * 2.5) : k);
       g.scale.setScalar(g.scale.x + (ts - g.scale.x) * k);
-      if (e.type !== 'battery' && e.type !== 'bin' && e.type !== 'door' && e.type !== 'lamp' && e.type !== 'plant') g.userData.cm.color.lerp(new THREE.Color(HEX[e.color] ?? 0x9aa0b4), k);
+      if (e.type !== 'battery' && e.type !== 'bin' && e.type !== 'door' && e.type !== 'lamp' && e.type !== 'plant' && e.type !== 'window') g.userData.cm.color.lerp(new THREE.Color(HEX[e.color] ?? 0x9aa0b4), k);
       if (e.type === 'battery') g.userData.cm.color.lerp(new THREE.Color(e.empty ? 0x5b6072 : 0x1f9d55), k);
       if (e.type === 'bin' && e.color) g.userData.cm.color.lerp(new THREE.Color(HEX[e.color]), k);
       if (e.type === 'plate') { const p = g.userData.top; p.position.y += ((e.pressed ? 0.025 : 0.05) - p.position.y) * k; g.userData.cm.emissive.copy(g.userData.cm.color); g.userData.cm.emissiveIntensity = e.pressed ? 0.7 : 0.05; }
@@ -194,6 +210,7 @@ export class View {
       if (e.type === 'door') { const p = g.userData.panel; p.position.y += ((e.open ? -0.46 : 0.5) - p.position.y) * k; }
       if (e.type === 'lamp') { g.userData.bulb.emissiveIntensity += ((e.on ? 1.6 : 0) - g.userData.bulb.emissiveIntensity) * k; g.userData.light.intensity += ((e.on ? 6 : 0) - g.userData.light.intensity) * k; }
     }
+    for (const f of this.fog) f.visible = !w.robot.cells.has(f.userData.key);
     this.renderer.render(this.scene, this.camera);
   }
 }
