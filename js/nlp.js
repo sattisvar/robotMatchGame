@@ -37,6 +37,8 @@ add('forget', 'VERB', 'forget');
 add('help', 'VERB', 'help');
 add('repeat', 'VERB', 'repeat');
 add('charge recharge refuel', 'VERB', 'charge');
+add('tell ask order instruct teach have command', 'VERB', 'tell');
+add('stand', 'VERB', 'go');
 // --- nouns
 add('crate box cube', 'NOUN', 'crate');
 add('ball sphere orb', 'NOUN', 'ball');
@@ -45,7 +47,8 @@ add('bin basket bucket trash container', 'NOUN', 'bin');
 add('button switch', 'NOUN', 'button');
 add('door gate', 'NOUN', 'door');
 add('lamp light lantern bulb', 'NOUN', 'lamp');
-add('pad mat platform marker plate zone spot', 'NOUN', 'pad');
+add('pad mat platform marker zone spot', 'NOUN', 'pad');
+add('plate', 'NOUN', 'plate');
 add('plant tree flower bush', 'NOUN', 'plant');
 add('thing object item stuff', 'NOUN', 'any');
 add('everything anything', 'NOUN', 'any', { all: true });
@@ -219,6 +222,7 @@ export function tokenize(text, env = {}) {
     if (/^\d+$/.test(t)) return { text: t, word: t, cands: [{ tag: 'NUM', sem: +t }] };
     if (/^[,:]$/.test(t)) return { text: t, word: t, cands: [{ tag: 'SEP', sem: ',' }] };
     if (/^[.;!?]$/.test(t)) return { text: t, word: t, cands: [{ tag: 'SEP', sem: '.' }] };
+    if (env.bots && env.bots.includes(t)) return { text: t, word: t, cands: [{ tag: 'BOT', sem: t }] };
     if (env.robotName && t === env.robotName) return { text: t, word: t, cands: [{ tag: 'FILLER', sem: t }] };
     if (env.macros && env.macros[t]) return { text: t, word: t, cands: [{ tag: 'MACRO', sem: t }] };
     if (env.names && env.names[t] !== undefined) return { text: t, word: t, cands: [{ tag: 'NAME', sem: t }] };
@@ -456,6 +460,35 @@ class Parser {
       this.notes.push(`Memory: “${name}” → “${this.env.macros[name]}”`);
       return { act: 'macro', name, body: sub.actions };
     }
+    // talking to another robot: "Screw, press the button" / "tell Screw to press the button"
+    if (this.is('BOT') || (this.is('VERB', 'tell') && this.is('BOT', undefined, 1))) {
+      if (this.is('VERB', 'tell')) this.eat('VERB', 'tell');
+      const bot = this.eat('BOT').sem;
+      while (this.is('SEP', ',')) this.p++;
+      if (this.is('PREP', 'to') || (this.t[this.p] && this.t[this.p].text === 'that' && !(this.is('NOUN', undefined, 1) && !this.t[this.p + 1].fixedFrom))) this.p++;
+      while (this.is('SEP', ',')) this.p++;
+      // the message runs to the end of the sentence, or until another robot is addressed
+      const s = this.p;
+      let e = s;
+      for (; e < this.t.length; e++) {
+        const at = (tag, sem, k) => this.t[e + k] && this.t[e + k].cands.some((c) => c.tag === tag && (sem === undefined || c.sem === sem));
+        if (at('SEP', '.', 0)) break;
+        if (at('SEP', undefined, 0)) { let k = 1; while (at('SEP', undefined, k) || at('FILLER', undefined, k)) k++; if (at('BOT', undefined, k) || (at('VERB', 'tell', k) && at('BOT', undefined, k + 1))) break; }
+      }
+      if (e === s) this.fail(`Tell ${bot} what? Try “tell ${bot} to press the button”.`);
+      const words = this.t.slice(s, e);
+      words.forEach((t, k) => {
+        if (typeof t.fixedFrom === 'string') t.text = t.fixedFrom;
+        delete t.fixedFrom;
+        // "come to you" — said to another robot, "you" is the robot passing the message on
+        t.out = t.text === 'you' && k > 0 && words[k - 1].cands.some((c) => c.tag === 'PREP') ? '@sender' : t.text;
+        t.tag = t.cands.some((c) => c.tag === 'BOT') ? 'BOT' : 'QUOTE';
+      });
+      this.p = e;
+      this.need('radio', `a message for another robot (“${bot}”)`);
+      return { act: 'tell', bot, text: words.map((t) => t.out).join(' ').replace(/ ([,.?!;:])/g, '$1') };
+    }
+    if (this.is('VERB', 'tell')) this.fail('Tell whom? I expected a robot’s name, like “tell Screw to …”.');
     if (this.is('WH')) return this.question();
     if (this.is('AUX', 'is')) {
       this.eat('AUX');
@@ -687,7 +720,7 @@ class Parser {
     return this.is('NOUN', undefined, k);
   }
   canStartNP(off = 0) {
-    return ['DET', 'QUANT', 'ADJ', 'NOUN', 'PRON', 'NAME', 'SUPER', 'OTHER', 'NUM'].some((t) => this.is(t, undefined, off));
+    return ['DET', 'QUANT', 'ADJ', 'NOUN', 'PRON', 'NAME', 'BOT', 'SUPER', 'OTHER', 'NUM'].some((t) => this.is(t, undefined, off));
   }
   np(opts = {}) {
     const first = this.np1(opts);
@@ -713,6 +746,7 @@ class Parser {
     const start = this.p;
     const np = { adjs: [], type: null, start };
     const done = () => { np.text = this.textOf(start, this.p); return np; };
+    if (this.is('BOT')) { np.bot = this.eat('BOT').sem; return done(); }
     if (this.is('NAME')) { np.name = this.eat('NAME').sem; this.need('memory', `the name “${np.name}”`); return done(); }
     if (this.is('PRON') && !this.is('DET') && !this.is('NUM')) {
       const pr = this.cand('PRON').sem;
@@ -789,7 +823,7 @@ export function parse(text, env = {}, depth = 0) {
   const needs = new Map();
   for (const re of DEFINE) {
     const m = text.match(re);
-    if (m && depth === 0) {
+    if (m && depth === 0 && !(env.bots || []).includes(m[1].toLowerCase())) {
       const name = m[1].toLowerCase(), body = m[2].trim().replace(/[.!]+$/, '');
       needs.set('memory', 'teaching a new word');
       const sub = parse(body, env, 1);
@@ -834,6 +868,7 @@ export function describeNP(np) {
   if (np.and) return np.and.map(describeNP).join(' + ');
   if (np.pron) return `⟨${np.pron}⟩`;
   if (np.name) return `⟨name:${np.name}⟩`;
+  if (np.bot) return `⟨robot:${np.bot}⟩`;
   const bits = [];
   if (np.quant) bits.push(np.quant.toUpperCase()); else if (np.num != null) bits.push(`×${np.num}`); else bits.push(np.det === 'a' ? 'ANY-ONE' : np.plural ? 'ALL' : 'THE');
   if (np.other) bits.push('other');
@@ -851,6 +886,7 @@ export function outline(actions, ind = 0) {
   for (const a of actions) {
     switch (a.act) {
       case 'if': lines.push(`${pad}IF ${a.cond.neg ? 'NOT ' : ''}(${a.cond.text})`, ...outline(a.then, ind + 1)); if (a.else) lines.push(`${pad}ELSE`, ...outline(a.else, ind + 1)); break;
+      case 'tell': lines.push(`${pad}RADIO → ${a.bot}: “${a.text}”`); break;
       case 'rule': lines.push(`${pad}WHENEVER (${a.cond.text})  ← standing rule`, ...outline(a.body, ind + 1)); break;
       case 'repeat': lines.push(`${pad}REPEAT ×${a.n}`, ...outline(a.body, ind + 1)); break;
       case 'macro': lines.push(`${pad}MACRO “${a.name}”`, ...outline(a.body, ind + 1)); break;

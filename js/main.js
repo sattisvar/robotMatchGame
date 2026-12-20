@@ -1,4 +1,4 @@
-import { World, Brain, PARTS, COST, MAX_ENERGY } from './sim.js';
+import { World, boot, PARTS, COST, MAX_ENERGY } from './sim.js';
 import { LEVELS } from './levels.js';
 import { outline } from './nlp.js';
 import { View } from './render.js';
@@ -6,7 +6,7 @@ import { platform } from './platform.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-const TAG_COLOR = { VERB: '#ff8a3d', NOUN: '#3dd68c', ADJ: '#60a5fa', SUPER: '#60a5fa', DET: '#8b93b8', QUANT: '#f5c518', NUM: '#f5c518', PREP: '#c084fc', DIR: '#2dd4bf', SEP: '#f472b6', PRON: '#f472b6', LOGIC: '#a78bfa', WH: '#fb7185', COND: '#a78bfa', UNK: '#ff6b6b', MACRO: '#f76b15', NAME: '#f76b15', FILLER: '#5f6788', SOCIAL: '#fb7185', PART: '#ff8a3d', NEG: '#ff6b6b' };
+const TAG_COLOR = { BOT: '#4dabf7', VERB: '#ff8a3d', NOUN: '#3dd68c', ADJ: '#60a5fa', SUPER: '#60a5fa', DET: '#8b93b8', QUANT: '#f5c518', NUM: '#f5c518', PREP: '#c084fc', DIR: '#2dd4bf', SEP: '#f472b6', PRON: '#f472b6', LOGIC: '#a78bfa', WH: '#fb7185', COND: '#a78bfa', UNK: '#ff6b6b', MACRO: '#f76b15', NAME: '#f76b15', FILLER: '#5f6788', SOCIAL: '#fb7185', PART: '#ff8a3d', NEG: '#ff6b6b' };
 
 let save = { stars: {}, done: 0, name: '' };
 const botName = () => save.name || 'Bolt';
@@ -18,10 +18,12 @@ const view = new View($('view'));
 let level, li = 0, world, brain, busy = false, won = false, speed = 1, bubbleTimer, playing = false, warned = false;
 const setPlaying = (on) => { if (on !== playing) { playing = on; if (on) platform.gameplayStart(); else platform.gameplayStop(); } };
 const history = []; let hpos = 0;
+let heard = []; // what helper robots made of the messages they were sent
 
-function log(text, kind) {
+function log(text, kind, who) {
   const d = document.createElement('div');
-  d.className = 'msg ' + kind; d.textContent = (kind === 'speech' ? '🔊 ' : kind === 'error' ? '⚠️ ' : kind === 'ask' ? '❓ ' : '') + text;
+  if (kind.startsWith('radio:')) { text = `📡 ${who || world.robot.name} → ${kind.slice(6)}: “${text}”`; kind = 'radio'; who = null; }
+  d.className = 'msg ' + kind + (who ? ' other' : ''); d.textContent = (who ? who + ': ' : '') + (kind === 'speech' ? '🔊 ' : kind === 'error' ? '⚠️ ' : kind === 'ask' ? '❓ ' : '') + text;
   $('log').append(d); $('log').scrollTop = 1e9;
 }
 function bubble(text, kind) {
@@ -39,23 +41,26 @@ function load(i) {
   level = LEVELS[li]; won = false; busy = false;
   world = new World(level);
   for (const p of availableParts()) if (!level.part.includes(p)) world.parts.add(p);
-  brain = new Brain(world, {
-    say: (t, k) => { log(t, k); if (k !== 'info' || t.length < 90) bubble(t, k); },
-    trace: (t) => traces.push(t),
+  // a helper robot already carries that name on this mission → the player's robot goes by Bolt here
+  world.robot.name = world.bot(botName()) ? 'Bolt' : botName();
+  const helper = (b) => (b && b !== world.robot ? b.name : null);
+  brain = boot(world, {
+    say: (t, k, b) => { log(t, k, helper(b)); if (!helper(b) && !k.startsWith('radio') && (k !== 'info' || t.length < 90)) bubble(t, k); },
+    trace: (t, b) => traces.push(helper(b) ? `${b.name} · ${t}` : t),
     tick: (ms) => new Promise((r) => setTimeout(r, ms)),
-    event: (n) => view.event(n),
+    event: (n, d, b) => view.event(n, d, b),
     energy: (e) => { renderGoal(); if (e > 0 && e < 20 && !warned) { warned = true; log('🪫 Energy is getting low — find a battery and charge!', 'sys'); } if (e >= 20) warned = false; },
-    parsed: (p) => { lastParse = p; traces = []; renderBrain(); },
+    parsed: (p, b) => { if (helper(b)) { heard.push({ name: b.name, p }); return; } lastParse = p; traces = []; heard = []; renderBrain(); },
     beforeRun: () => { if (brain.stats.commands === 1 && level.onFirstCommand) { level.onFirstCommand(world); log('⚡ The lamp flickers…', 'sys'); } },
   });
-  brain.speed = speed; brain.name = botName();
+  brain.speed = speed;
   $('botname').textContent = botName(); $('input').placeholder = `Tell ${botName()} what to do…`;
   view.load(world);
   $('log').innerHTML = ''; $('win').hidden = true; $('levels').hidden = true; $('bubble').hidden = true;
   $('levelbtn').textContent = `${level.sandbox ? '∞' : li + 1 + '/' + (LEVELS.length - 1)} · ${level.title} ▾`;
   $('mission').innerHTML = `<h3>${esc(level.title)}</h3><p>${esc(nm(level.brief))}</p>`;
   $('hints').innerHTML = level.hints.map((h) => `<button type="button">${esc(h)}</button>`).join('');
-  lastParse = null; traces = [];
+  lastParse = null; traces = []; heard = [];
   renderGoal(); renderInstall(); renderShop(); renderBrain();
   log(level.part.length ? `New part${level.part.length > 1 ? 's' : ''} delivered! Install ${level.part.length > 1 ? 'them' : 'it'} to continue.` : 'Type an instruction in plain English.', 'sys');
 }
@@ -81,16 +86,18 @@ function renderShop() {
   $('shop').innerHTML = `<div class="stage-h">${esc(botName())}'s parts — switch one off to see what breaks</div>` + Object.entries(PARTS).map(([k, p]) => {
     const st = !avail.includes(k) ? 'locked' : world.parts.has(k) ? 'on' : 'off';
     return `<div class="part ${st}"><span class="ic">${p.icon}</span><div><b>${p.name} <span>· ${p.kind === 'chip' ? 'language chip' : 'body part'}</span></b><span>${esc(p.desc)}</span></div>${st === 'locked' ? '<span>🔒</span>' : `<button data-p="${k}">${st === 'on' ? '● On' : 'Install'}</button>`}</div>`;
-  }).join('') + (world.robot.energy == null ? '' : `<div class="stage-h">Energy price list (kWh) — tank holds ${MAX_ENERGY}</div><div class="costs">step ${COST.step} · step carrying a crate ${COST.heavyStep} · turn ${COST.turn} · lift ${COST.pick} (crate ${COST.pickCrate}) · put down ${COST.drop} · speak ${COST.speak} · press ${COST.press} · lamp ${COST.lamp} · paint ${COST.paint} · dance ${COST.dance}</div>`);
+  }).join('') + world.others.map((b) => `<div class="stage-h">📡 ${esc(b.name)} — helper robot (its parts are fixed)</div><div class="costs">${[...b.parts].map((k) => `${PARTS[k].icon} ${PARTS[k].name}`).join(' · ')}</div>`).join('') + (world.robot.energy == null ? '' : `<div class="stage-h">Energy price list (kWh) — tank holds ${MAX_ENERGY}</div><div class="costs">step ${COST.step} · step carrying a crate ${COST.heavyStep} · turn ${COST.turn} · lift ${COST.pick} (crate ${COST.pickCrate}) · put down ${COST.drop} · speak ${COST.speak} · press ${COST.press} · lamp ${COST.lamp} · paint ${COST.paint} · dance ${COST.dance}</div>`);
 }
 let lastParse = null, traces = [];
+const tokRow = (p) => p.tokens.map((t, i) => `<span class="tok${p.at === i || t.tag === 'UNK' ? ' bad' : ''}" style="--c:${TAG_COLOR[t.tag] || '#888'}">${typeof t.fixedFrom === 'string' ? `<s>${esc(t.fixedFrom)}</s>` : ''}${esc(t.text)}<small>${t.tag}</small></span>`).join('');
 function renderBrain() {
   const p = lastParse;
   if (!p) { $('brain').innerHTML = `<div class="empty">Send an instruction to watch ${esc(botName())}’s language pipeline: tokens → word classes → sentence structure → references.</div>`; return; }
-  const toks = p.tokens.map((t, i) => `<span class="tok${p.at === i || t.tag === 'UNK' ? ' bad' : ''}" style="--c:${TAG_COLOR[t.tag] || '#888'}">${typeof t.fixedFrom === 'string' ? `<s>${esc(t.fixedFrom)}</s>` : ''}${esc(t.text)}<small>${t.tag}</small></span>`).join('');
+  const toks = tokRow(p);
   const notes = [...p.notes, ...traces];
   $('brain').innerHTML = `<div class="stage-h">1 · Tokens &amp; word classes</div><div class="toks">${toks}</div>`
     + (p.ok ? `<div class="stage-h">2 · Structure (what ${esc(botName())} thinks you mean)</div><pre>${esc(outline(p.actions).join('\n'))}</pre>` : `<div class="stage-h">2 · Structure</div><pre style="color:#ffb4b4">✗ ${esc(p.error)}</pre>`)
+    + heard.map((h) => `<div class="stage-h">📡 What ${esc(h.name)} understood</div><div class="toks">${tokRow(h.p)}</div>` + (h.p.ok ? `<pre>${esc(outline(h.p.actions).join('\n'))}</pre>` : `<pre style="color:#ffb4b4">✗ ${esc(h.p.error)}</pre>`)).join('')
     + (notes.length ? `<div class="stage-h">3 · Reasoning trace</div><ul>${notes.map((n) => `<li>${esc(n)}</li>`).join('')}</ul>` : '')
     + (p.needs && p.needs.size ? `<div class="stage-h">Modules used</div><div>${[...p.needs.keys()].map((k) => `${PARTS[k].icon} ${PARTS[k].name}`).join(' · ')}</div>` : '');
 }
