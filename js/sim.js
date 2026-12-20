@@ -13,11 +13,15 @@ export const PARTS = {
   quant: { name: 'Quantifier Unit', icon: '🔢', kind: 'chip', desc: 'Sets of things: “all”, “every”, “both”, “two”, “except”.', try: 'put all the red balls in the bin' },
   logic: { name: 'Logic Core', icon: '🧠', kind: 'chip', desc: 'Conditions, loops and negation: “if … otherwise”, “repeat 3 times”, “not red”.', try: 'if the lamp is on, go to the red pad, otherwise go to the blue pad' },
   memory: { name: 'Memory Bank', icon: '💾', kind: 'chip', desc: 'Learn new words and names: “tidy means …”, “call the crate bob”, “again”.', try: 'tidy means put all the balls in the bin' },
+  gauge: { name: 'Energy Gauge', icon: '⚡', kind: 'chip', desc: 'Self-monitoring: I can reason about my own energy and compare numbers (“below 30”).', try: 'how much energy do you have? · if your energy is below 30, charge' },
   fuzzy: { name: 'Fuzzy Matcher', icon: '🩹', kind: 'chip', desc: 'Spell correction by edit distance: I can survive typos.', try: 'piant all the craets bleu' },
 };
 
 export const DIRS = [{ x: 0, y: -1, name: 'north' }, { x: 1, y: 0, name: 'east' }, { x: 0, y: 1, name: 'south' }, { x: -1, y: 0, name: 'west' }];
 const CARRY = new Set(['ball', 'battery', 'crate']);
+// energy price of each primitive action, in kWh (only on missions that have an energy budget)
+export const COST = { step: 1, heavyStep: 2, turn: 1, pick: 3, pickCrate: 8, drop: 2, speak: 2, press: 4, lamp: 5, paint: 15, dance: 30 };
+export const MAX_ENERGY = 100;
 const FLAT = new Set(['pad', 'button']);
 const plural = (t) => (t === 'battery' ? 'batteries' : t + 's');
 
@@ -26,7 +30,7 @@ export class World {
     const rows = def.map;
     this.h = rows.length; this.w = rows[0].length;
     this.walls = new Set(); this.ents = []; this.parts = new Set();
-    this.robot = { x: 0, y: 0, dir: def.dir ?? 1, holding: null };
+    this.robot = { x: 0, y: 0, dir: def.dir ?? 1, holding: null, energy: def.energy ?? null };
     let id = 1;
     rows.forEach((row, y) => [...row].forEach((ch, x) => {
       if (ch === '#') this.walls.add(x + ',' + y);
@@ -79,7 +83,8 @@ export class Brain {
   constructor(world, hooks = {}) {
     this.w = world;
     this.hooks = hooks;
-    this.ctx = { lastEnts: [], lastPlace: null, lastType: null, macros: {}, names: {}, lastCommand: null, pending: null };
+    this.ctx = { lastEnts: [], lastPlace: null, lastType: null, macros: {}, names: {}, lastCommand: null, pending: null, rules: [] };
+    this.dead = false;
     this.stats = { commands: 0, asked: new Set(), macroUsed: false, taught: 0, clarified: 0 };
     this.speed = 1;
   }
@@ -88,12 +93,54 @@ export class Brain {
   out(text, kind = 'info') { this.hooks.say?.(text, kind); }
   trace(text) { this.hooks.trace?.(text); }
   async tick(ms = 220) { if (this.hooks.tick) await this.hooks.tick(ms / this.speed); }
-  speak(text) { this.need('speaker', 'I worked out an answer'); this.out(text, 'speech'); }
+  speak(text) { this.need('speaker', 'I worked out an answer'); this.spend(COST.speak, 'speaking'); this.out(text, 'speech'); }
+  // pay for an action; refuses if the robot can't afford it, shuts down at zero
+  spend(n, what) {
+    const r = this.w.robot;
+    if (r.energy == null) return;
+    if (r.energy < n) throw new RobotError(`Not enough energy for ${what}: it needs ${n} kWh and I only have ${r.energy}. I must find a battery and charge!`);
+    r.energy -= n;
+    this.hooks.energy?.(r.energy, -n, what);
+    if (r.energy === 0) this.dead = true;
+  }
+  alive() { if (this.dead) throw new RobotError('Energy depleted… shutting… down… 🪫'); }
+  async reflexes() {
+    if (this.inReflex) return;
+    for (const rule of this.ctx.rules) {
+      if (!this.evalCond(rule.cond)) continue;
+      this.inReflex = true;
+      this.trace(`Standing rule fired: “${rule.cond.text}” → ${rule.text}`);
+      try { await this.runList(rule.body); } finally { this.inReflex = false; }
+    }
+  }
+  async charge(np) {
+    const r = this.w.robot;
+    if (r.energy == null) return this.out("I'm on mains power here — no need to charge.");
+    let b;
+    if (np) b = this.refer(np)[0];
+    else {
+      this.need('camera', "I can't look for a battery");
+      const full = this.w.ents.filter((e) => e.type === 'battery' && !e.empty && !e.inBin).sort((x, y) => this.dist(x) - this.dist(y));
+      b = full[0];
+      if (!b) throw new RobotError('I can\'t see any charged battery here.');
+      this.trace(`Planning: “charge” → nearest charged battery, ${this.dist(b)} tiles away`);
+    }
+    if (b.type !== 'battery') throw new RobotError(`I can't charge from ${this.desc(b)} — I need a battery.`);
+    if (b.empty) throw new RobotError('That battery is already empty.');
+    if (!b.held) await this.approachCell(b.x, b.y, false);
+    this.alive();
+    const got = MAX_ENERGY - r.energy;
+    r.energy = MAX_ENERGY; b.empty = true; this.dead = false;
+    this.hooks.energy?.(r.energy, got, 'charging');
+    this.hooks.event?.('happy');
+    this.out(`Bzzzt! Charged +${got} kWh — back to ${MAX_ENERGY}. The battery is now empty.`);
+    await this.tick(400);
+  }
 
   // ---------- language generation
   desc(e, art = 'the') {
     if (e.name) return e.name;
-    const s = [e.color, e.size, e.type].filter(Boolean).join(' ');
+    const s = [e.empty ? 'empty' : null, e.color, e.size, e.type].filter(Boolean).join(' ');
     return art === 'a' ? (/^[aeiou]/.test(s) ? 'an ' : 'a ') + s : art ? art + ' ' + s : s;
   }
   listing(ents) {
@@ -122,6 +169,7 @@ export class Brain {
     else if (a.k === 'size') m = e.size === a.v;
     else if (a.v === 'open' || a.v === 'closed') m = e.type === 'door' && e.open === (a.v === 'open');
     else if (a.v === 'on' || a.v === 'off') m = e.type === 'lamp' && !!e.on === (a.v === 'on');
+    else if (e.type === 'battery') m = !!e.empty === (a.v === 'empty');
     else m = e.type === 'bin' && (e.contents.length === 0) === (a.v === 'empty');
     return a.neg ? !m : m;
   }
@@ -192,6 +240,7 @@ export class Brain {
     const r = this.w.robot;
     if (r.dir === d) return;
     this.need('wheels', 'I need to turn');
+    this.alive(); this.spend(COST.turn, 'turning');
     r.dir = d; await this.tick(160);
   }
   async faceCell(x, y) {
@@ -206,10 +255,12 @@ export class Brain {
     if (path.length) this.need('wheels', 'I planned a route');
     for (const c of path) {
       await this.faceCell(c.x, c.y);
+      this.alive(); this.step();
       this.w.robot.x = c.x; this.w.robot.y = c.y; this.syncHeld();
       await this.tick();
     }
   }
+  step() { const h = this.w.robot.holding; this.spend(h && h.type === 'crate' ? COST.heavyStep : COST.step, h && h.type === 'crate' ? 'a step with a heavy crate' : 'a step'); }
   async approachCell(x, y, onto, ignore) {
     if (onto) await this.walk((cx, cy) => cx === x && cy === y, ignore);
     else { await this.walk((cx, cy) => Math.abs(cx - x) + Math.abs(cy - y) === 1, ignore); await this.faceCell(x, y); }
@@ -228,6 +279,7 @@ export class Brain {
     if (r.holding) throw new RobotError(`My gripper is full — I'm already holding ${this.desc(r.holding)}. I can only carry one thing.`);
     if (!CARRY.has(e.type)) throw new RobotError(`I can't lift ${this.desc(e)} — it's bolted down.`);
     await this.approachCell(e.x, e.y, false);
+    this.alive(); this.spend(e.type === 'crate' ? COST.pickCrate : COST.pick, `lifting ${this.desc(e)}`);
     if (e.inBin) { const b = this.w.ent(e.inBin); b.contents = b.contents.filter((i) => i !== e.id); e.inBin = null; }
     e.held = true; r.holding = e; this.syncHeld();
     this.hooks.event?.('pick', e);
@@ -237,6 +289,7 @@ export class Brain {
     const r = this.w.robot;
     if (this.w.blocker(cell.x, cell.y, obj)) throw new RobotError("I can't put it there — that spot is taken.");
     await this.approachCell(cell.x, cell.y, false);
+    this.alive(); this.spend(COST.drop, 'putting it down');
     obj.held = false; r.holding = null; obj.x = cell.x; obj.y = cell.y;
     this.ctx.lastPlace = { ...cell };
     this.hooks.event?.('drop', obj);
@@ -274,6 +327,7 @@ export class Brain {
     }
     if (bin) {
       await this.approachCell(bin.x, bin.y, false);
+      this.alive(); this.spend(COST.drop, 'putting it down');
       obj.held = false; r.holding = null; obj.inBin = bin.id; obj.x = bin.x; obj.y = bin.y; bin.contents.push(obj.id);
       this.ctx.lastPlace = { x: bin.x, y: bin.y };
       this.hooks.event?.('bin', obj);
@@ -295,6 +349,7 @@ export class Brain {
   async pressButton(b) {
     this.need('arm', 'Pressing needs a gripper');
     await this.approachCell(b.x, b.y, false);
+    this.alive(); this.spend(COST.press, 'pressing');
     const door = this.w.ent(b.link);
     if (door) {
       const r = this.w.robot;
@@ -316,6 +371,7 @@ export class Brain {
     this.need('arm', 'Flipping a switch needs a gripper');
     if (on != null && !!l.on === on) return this.out(`${this.desc(l)} is already ${on ? 'on' : 'off'}.`);
     await this.approachCell(l.x, l.y, false);
+    this.alive(); this.spend(COST.lamp, 'flipping the switch');
     l.on = !l.on;
     this.hooks.event?.('lamp', l);
     await this.tick(260);
@@ -325,6 +381,8 @@ export class Brain {
   // ---------- interpreter
   async exec(a) {
     const w = this.w, r = w.robot, c = this.ctx;
+    this.alive();
+    if (a.act !== 'rule' && a.act !== 'forget') await this.reflexes();
     switch (a.act) {
       case 'move': {
         this.need('wheels', 'Moving needs wheels');
@@ -338,6 +396,7 @@ export class Brain {
         for (let i = 0; i < a.n; i++) {
           const b = w.blocker(r.x + DIRS[d].x, r.y + DIRS[d].y);
           if (b) throw new RobotError(`Bump! ${this.blockName(b)} is in my way${i ? ` after ${i} step${i > 1 ? 's' : ''}` : ''}.`);
+          this.alive(); this.step();
           r.x += DIRS[d].x; r.y += DIRS[d].y; this.syncHeld();
           await this.tick();
         }
@@ -375,7 +434,7 @@ export class Brain {
       case 'pick': {
         this.need('arm', 'Picking things up needs a gripper');
         const ents = this.refer(a.np);
-        for (const e of ents) await this.pickOne(e);
+        for (const e of ents) { await this.reflexes(); await this.pickOne(e); }
         break;
       }
       case 'drop': {
@@ -394,7 +453,7 @@ export class Brain {
           objs = objs.filter((o) => o !== d);
         }
         objs = objs.slice().sort((x, y) => (y.held ? 1 : 0) - (x.held ? 1 : 0));
-        for (const o of objs) { await this.pickOne(o); await this.deliver(o, a.dest); }
+        for (const o of objs) { if (!r.holding) await this.reflexes(); await this.pickOne(o); await this.deliver(o, a.dest); }
         c.lastEnts = objs.length ? objs : c.lastEnts;
         break;
       }
@@ -403,6 +462,7 @@ export class Brain {
         if (e.type === 'button') await this.pressButton(e);
         else if (e.type === 'lamp') await this.setLamp(e, null);
         else if (e.type === 'door') await this.setDoor(e, !e.open);
+        else if (e.type === 'battery') await this.charge(a.np);
         else { this.need('arm', 'Pressing needs a gripper'); await this.approach(e, true); this.out(`I poke ${this.desc(e)}. Nothing happens.`); }
         break;
       }
@@ -417,15 +477,23 @@ export class Brain {
       case 'paint': {
         this.need('sprayer', 'Painting needs paint');
         for (const e of this.refer(a.np)) {
+          await this.reflexes();
           await this.approach(e, false);
+          this.alive(); this.spend(COST.paint, 'painting');
           e.color = a.color;
           this.hooks.event?.('paint', e);
           await this.tick(300);
         }
         break;
       }
-      case 'say': this.need('speaker', "I'd say it"); this.out(a.text, 'speech'); await this.tick(300); break;
-      case 'dance': this.hooks.event?.('dance'); for (let i = 0; i < 4; i++) { r.dir = (r.dir + 1) % 4; await this.tick(140); } break;
+      case 'say': this.need('speaker', "I'd say it"); this.spend(COST.speak, 'speaking'); this.out(a.text, 'speech'); await this.tick(300); break;
+      case 'charge': await this.charge(a.np); break;
+      case 'rule':
+        c.rules.push(a);
+        this.out(`Standing rule saved: whenever ${a.cond.text}, I will ${a.text}. (Say “forget rules” to clear.)`);
+        this.hooks.event?.('happy');
+        break;
+      case 'dance': this.spend(COST.dance, 'dancing'); this.hooks.event?.('dance'); for (let i = 0; i < 4; i++) { r.dir = (r.dir + 1) % 4; await this.tick(140); } break;
       case 'wait': await this.tick(500); break;
       case 'social':
         this.hooks.event?.(a.kind === 'insult' ? 'sad' : 'happy');
@@ -446,7 +514,8 @@ export class Brain {
         this.hooks.event?.('happy');
         break;
       case 'forget':
-        if (c.macros[a.name]) { delete c.macros[a.name]; this.out(`Forgot “${a.name}”.`); }
+        if (/^rules?$/.test(a.name)) { c.rules = []; this.out('All standing rules forgotten.'); }
+        else if (c.macros[a.name]) { delete c.macros[a.name]; this.out(`Forgot “${a.name}”.`); }
         else if (a.name in c.names) { delete c.names[a.name]; this.out(`Forgot the name “${a.name}”.`); }
         else this.out(`I never knew “${a.name}” anyway.`);
         break;
@@ -465,6 +534,11 @@ export class Brain {
   }
   evalCond(cd) {
     let v;
+    if (cd.kind === 'energy') {
+      const e = this.w.robot.energy ?? MAX_ENERGY;
+      v = { '<': e < cd.n, '>': e > cd.n, '<=': e <= cd.n, '>=': e >= cd.n }[cd.op];
+      return cd.neg ? !v : v;
+    }
     const ents = this.resolve(cd.np, { any: true, allowEmpty: true, contained: true });
     if (cd.kind === 'holding') v = ents.some((e) => e.held);
     else if (cd.kind === 'exists') v = ents.length > 0;
@@ -507,6 +581,7 @@ export class Brain {
       case 'see': this.need('camera', "I can't see a thing"); return this.speak(`I see ${this.listing(w.ents.filter((e) => !e.inBin))}.`);
       case 'holding': return this.speak(r.holding ? `I'm holding ${this.desc(r.holding)}.` : 'My gripper is empty.');
       case 'who': return this.speak(`I'm Bolt, a robot built from ${w.parts.size} part${w.parts.size === 1 ? '' : 's'}. I understand language with hand-made rules — no neural network inside!`);
+      case 'energy': return this.speak(r.energy == null ? "I'm plugged into the wall here — unlimited energy." : `I have ${r.energy - COST.speak} of ${MAX_ENERGY} kWh left${r.energy - COST.speak < 30 ? ' — I should charge soon!' : '.'}`);
       case 'whereami': return this.speak(`I'm at column ${r.x + 1}, row ${r.y + 1}, facing ${DIRS[r.dir].name}.`);
       case 'help': return this.out('With my current parts you can try: ' + [...w.parts].map((p) => PARTS[p].try).join(' · '));
     }
@@ -522,7 +597,7 @@ export class Brain {
           this.hooks.event?.('ask');
           return 'ask';
         }
-        if (e instanceof RobotError) { this.out(e.message, 'error'); this.hooks.event?.('error'); return 'error'; }
+        if (e instanceof RobotError) { this.out(e.message, 'error'); this.hooks.event?.('error'); return this.dead ? 'dead' : 'error'; }
         throw e;
       }
     }
@@ -531,6 +606,7 @@ export class Brain {
 
   // entry point: one line typed by the player
   async command(text) {
+    if (this.dead) { this.out('…', 'error'); return 'dead'; }
     const c = this.ctx, env = { macros: this.has('memory') ? c.macros : {}, names: this.has('memory') ? c.names : {} };
     if (c.pending) {
       const frag = parseFragment(text, env);
@@ -570,6 +646,7 @@ export class Brain {
     } else if (!actions.every((a) => a.act === 'define' || a.act === 'query' || a.act === 'social')) c.lastCommand = text;
     this.stats.commands++;
     this.hooks.beforeRun?.();
-    return this.run(actions);
+    const res = await this.run(actions);
+    return this.dead ? 'dead' : res;
   }
 }

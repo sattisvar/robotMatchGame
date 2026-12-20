@@ -28,7 +28,7 @@ Solves every mission through the language engine and checks ~25 extra sentences.
 
 - `js/nlp.js` — tokenizer, lemmatizer, edit-distance spell-fix, tagger, recursive-descent parser
 - `js/sim.js` — grid world, path-finding, reference resolution, action interpreter, answers
-- `js/levels.js` — the 11 missions + sandbox
+- `js/levels.js` — the 13 missions + sandbox (the last two add an energy budget: 100 kWh tank, actions cost 1–30 kWh, batteries recharge)
 - `js/render.js` — three.js view · `js/main.js` — UI
 - `vendor/` — three.js r170 (MIT)
 
