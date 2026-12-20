@@ -8,7 +8,10 @@ const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const TAG_COLOR = { VERB: '#ff8a3d', NOUN: '#3dd68c', ADJ: '#60a5fa', SUPER: '#60a5fa', DET: '#8b93b8', QUANT: '#f5c518', NUM: '#f5c518', PREP: '#c084fc', DIR: '#2dd4bf', SEP: '#f472b6', PRON: '#f472b6', LOGIC: '#a78bfa', WH: '#fb7185', COND: '#a78bfa', UNK: '#ff6b6b', MACRO: '#f76b15', NAME: '#f76b15', FILLER: '#5f6788', SOCIAL: '#fb7185', PART: '#ff8a3d', NEG: '#ff6b6b' };
 
-let save = { stars: {}, done: 0 };
+let save = { stars: {}, done: 0, name: '' };
+const botName = () => save.name || 'Bolt';
+// mission texts are written with the default name; show the player's own
+const nm = (s) => s.replace(/\bBolt\b/g, botName());
 const persist = () => platform.store('bolt-save', JSON.stringify(save));
 
 const view = new View($('view'));
@@ -45,11 +48,12 @@ function load(i) {
     parsed: (p) => { lastParse = p; traces = []; renderBrain(); },
     beforeRun: () => { if (brain.stats.commands === 1 && level.onFirstCommand) { level.onFirstCommand(world); log('⚡ The lamp flickers…', 'sys'); } },
   });
-  brain.speed = speed;
+  brain.speed = speed; brain.name = botName();
+  $('botname').textContent = botName(); $('input').placeholder = `Tell ${botName()} what to do…`;
   view.load(world);
   $('log').innerHTML = ''; $('win').hidden = true; $('levels').hidden = true; $('bubble').hidden = true;
   $('levelbtn').textContent = `${level.sandbox ? '∞' : li + 1 + '/' + (LEVELS.length - 1)} · ${level.title} ▾`;
-  $('mission').innerHTML = `<h3>${esc(level.title)}</h3><p>${esc(level.brief)}</p>`;
+  $('mission').innerHTML = `<h3>${esc(level.title)}</h3><p>${esc(nm(level.brief))}</p>`;
   $('hints').innerHTML = level.hints.map((h) => `<button type="button">${esc(h)}</button>`).join('');
   lastParse = null; traces = [];
   renderGoal(); renderInstall(); renderShop(); renderBrain();
@@ -57,7 +61,7 @@ function load(i) {
 }
 function renderGoal() {
   const stars = save.stars[level.id];
-  $('goal').innerHTML = `<span class="pill">🎯 <b>${esc(level.goalText)}</b></span>` + (level.sandbox ? '' : `<span class="pill">Instructions: <b>${brain.stats.commands}</b> · par ${level.par}</span>`) + (stars ? `<span class="pill">${'★'.repeat(stars)}</span>` : '')
+  $('goal').innerHTML = `<span class="pill">🎯 <b>${esc(nm(level.goalText))}</b></span>` + (level.sandbox ? '' : `<span class="pill">Instructions: <b>${brain.stats.commands}</b> · par ${level.par}</span>`) + (stars ? `<span class="pill">${'★'.repeat(stars)}</span>` : '')
     + (world.robot.energy == null ? '' : `<span class="pill energy${world.robot.energy < 20 ? ' low' : ''}">⚡ <b>${world.robot.energy}</b> / ${MAX_ENERGY} kWh <i><u style="width:${world.robot.energy}%"></u></i></span>`);
 }
 function renderInstall() {
@@ -74,7 +78,7 @@ function install(p, on = true) {
 }
 function renderShop() {
   const avail = availableParts();
-  $('shop').innerHTML = `<div class="stage-h">Bolt's parts — switch one off to see what breaks</div>` + Object.entries(PARTS).map(([k, p]) => {
+  $('shop').innerHTML = `<div class="stage-h">${esc(botName())}'s parts — switch one off to see what breaks</div>` + Object.entries(PARTS).map(([k, p]) => {
     const st = !avail.includes(k) ? 'locked' : world.parts.has(k) ? 'on' : 'off';
     return `<div class="part ${st}"><span class="ic">${p.icon}</span><div><b>${p.name} <span>· ${p.kind === 'chip' ? 'language chip' : 'body part'}</span></b><span>${esc(p.desc)}</span></div>${st === 'locked' ? '<span>🔒</span>' : `<button data-p="${k}">${st === 'on' ? '● On' : 'Install'}</button>`}</div>`;
   }).join('') + (world.robot.energy == null ? '' : `<div class="stage-h">Energy price list (kWh) — tank holds ${MAX_ENERGY}</div><div class="costs">step ${COST.step} · step carrying a crate ${COST.heavyStep} · turn ${COST.turn} · lift ${COST.pick} (crate ${COST.pickCrate}) · put down ${COST.drop} · speak ${COST.speak} · press ${COST.press} · lamp ${COST.lamp} · paint ${COST.paint} · dance ${COST.dance}</div>`);
@@ -82,11 +86,11 @@ function renderShop() {
 let lastParse = null, traces = [];
 function renderBrain() {
   const p = lastParse;
-  if (!p) { $('brain').innerHTML = '<div class="empty">Send an instruction to watch Bolt’s language pipeline: tokens → word classes → sentence structure → references.</div>'; return; }
+  if (!p) { $('brain').innerHTML = `<div class="empty">Send an instruction to watch ${esc(botName())}’s language pipeline: tokens → word classes → sentence structure → references.</div>`; return; }
   const toks = p.tokens.map((t, i) => `<span class="tok${p.at === i || t.tag === 'UNK' ? ' bad' : ''}" style="--c:${TAG_COLOR[t.tag] || '#888'}">${typeof t.fixedFrom === 'string' ? `<s>${esc(t.fixedFrom)}</s>` : ''}${esc(t.text)}<small>${t.tag}</small></span>`).join('');
   const notes = [...p.notes, ...traces];
   $('brain').innerHTML = `<div class="stage-h">1 · Tokens &amp; word classes</div><div class="toks">${toks}</div>`
-    + (p.ok ? `<div class="stage-h">2 · Structure (what Bolt thinks you mean)</div><pre>${esc(outline(p.actions).join('\n'))}</pre>` : `<div class="stage-h">2 · Structure</div><pre style="color:#ffb4b4">✗ ${esc(p.error)}</pre>`)
+    + (p.ok ? `<div class="stage-h">2 · Structure (what ${esc(botName())} thinks you mean)</div><pre>${esc(outline(p.actions).join('\n'))}</pre>` : `<div class="stage-h">2 · Structure</div><pre style="color:#ffb4b4">✗ ${esc(p.error)}</pre>`)
     + (notes.length ? `<div class="stage-h">3 · Reasoning trace</div><ul>${notes.map((n) => `<li>${esc(n)}</li>`).join('')}</ul>` : '')
     + (p.needs && p.needs.size ? `<div class="stage-h">Modules used</div><div>${[...p.needs.keys()].map((k) => `${PARTS[k].icon} ${PARTS[k].name}`).join(' · ')}</div>` : '');
 }
@@ -94,7 +98,7 @@ function renderBrain() {
 async function submit(text) {
   text = text.trim();
   if (!text || busy) return;
-  if (level.part.some((p) => !world.parts.has(p)) && world.parts.size === 0) { log('Install the new part first — Bolt is just a box right now!', 'sys'); return; }
+  if (level.part.some((p) => !world.parts.has(p)) && world.parts.size === 0) { log(`Install the new part first — ${botName()} is just a box right now!`, 'sys'); return; }
   busy = true; $('form').classList.add('busy');
   history.push(text); hpos = history.length;
   log(text, 'you');
@@ -129,7 +133,7 @@ async function nextMission() {
 }
 function shutdown() {
   view.dead = true; setPlaying(false);
-  $('win').innerHTML = `<div class="card"><h2>🪫 Out of energy</h2><p>Bolt ran its battery down to zero and shut off. Plan a charge before the tank is empty — a step costs ${COST.step} kWh, lifting ${COST.pick}–${COST.pickCrate}, painting ${COST.paint}.</p><button class="primary" id="again">↺ Try again</button></div>`;
+  $('win').innerHTML = `<div class="card"><h2>🪫 Out of energy</h2><p>${esc(botName())} ran its battery down to zero and shut off. Plan a charge before the tank is empty — a step costs ${COST.step} kWh, lifting ${COST.pick}–${COST.pickCrate}, painting ${COST.paint}.</p><button class="primary" id="again">↺ Try again</button></div>`;
   $('win').hidden = false;
 }
 function showLevels() {
@@ -147,6 +151,21 @@ $('install').addEventListener('click', (e) => { const b = e.target.closest('butt
 $('shop').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b && !busy) install(b.dataset.p, !world.parts.has(b.dataset.p)); });
 $('win').addEventListener('click', (e) => { if (e.target.id === 'go') nextMission(); else if (e.target.id === 'again') load(li); else if (e.target.id === 'keep') $('win').hidden = true; });
 $('levels').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; if (b.id === 'closelv') $('levels').hidden = true; else load(+b.dataset.i); });
+function askName() {
+  $('nameinput').value = save.name || '';
+  $('naming').hidden = false;
+  $('nameinput').focus();
+}
+$('nameform').addEventListener('submit', (e) => {
+  e.preventDefault();
+  // letters, digits, spaces and a few marks only; empty keeps the default
+  save.name = $('nameinput').value.replace(/[^\p{L}\p{N} '\-]/gu, '').trim().slice(0, 16);
+  persist();
+  $('naming').hidden = true;
+  if (!busy) load(li);
+  $('input').focus();
+});
+$('rename').addEventListener('click', () => { if (!busy) askName(); });
 $('levelbtn').addEventListener('click', showLevels);
 $('prev').addEventListener('click', () => { if (!busy && li > 0) load(li - 1); });
 $('next').addEventListener('click', () => { if (!busy && li < save.done && li < LEVELS.length - 1) load(li + 1); });
@@ -162,4 +181,5 @@ platform.init().then(() => {
   try { save = { ...save, ...JSON.parse(platform.load('bolt-save') || '{}') }; } catch { /* no save yet */ }
   load(Math.min(save.done, LEVELS.length - 1));
   platform.loadingStop();
+  if (!('named' in save)) { save.named = true; askName(); }
 });

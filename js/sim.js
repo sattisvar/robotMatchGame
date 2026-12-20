@@ -85,6 +85,7 @@ export class Brain {
     this.hooks = hooks;
     this.ctx = { lastEnts: [], lastPlace: null, lastType: null, macros: {}, names: {}, lastCommand: null, pending: null, rules: [] };
     this.dead = false;
+    this.name = 'Bolt'; // the player's name for the robot
     this.stats = { commands: 0, asked: new Set(), macroUsed: false, taught: 0, clarified: 0 };
     this.speed = 1;
   }
@@ -497,7 +498,7 @@ export class Brain {
       case 'wait': await this.tick(500); break;
       case 'social':
         this.hooks.event?.(a.kind === 'insult' ? 'sad' : 'happy');
-        this.out({ greet: 'Hello! Bolt online and ready for instructions.', thanks: "You're welcome!", praise: 'Beep boop! Happy to help. 😊', insult: 'Sad beep… I only know what my parts let me know. 😢' }[a.kind], 'speech');
+        this.out({ greet: `Hello! ${this.name} online and ready for instructions.`, thanks: "You're welcome!", praise: 'Beep boop! Happy to help. 😊', insult: 'Sad beep… I only know what my parts let me know. 😢' }[a.kind], 'speech');
         break;
       case 'negated': this.trace('Negation: instruction cancelled'); this.out(`Understood — I will NOT “${a.text.replace(/^(do not|never) /, '')}”.`); break;
       case 'if': {
@@ -580,7 +581,7 @@ export class Brain {
       }
       case 'see': this.need('camera', "I can't see a thing"); return this.speak(`I see ${this.listing(w.ents.filter((e) => !e.inBin))}.`);
       case 'holding': return this.speak(r.holding ? `I'm holding ${this.desc(r.holding)}.` : 'My gripper is empty.');
-      case 'who': return this.speak(`I'm Bolt, a robot built from ${w.parts.size} part${w.parts.size === 1 ? '' : 's'}. I understand language with hand-made rules — no neural network inside!`);
+      case 'who': return this.speak(`I'm ${this.name}, a robot built from ${w.parts.size} part${w.parts.size === 1 ? '' : 's'}. I understand language with hand-made rules — no neural network inside!`);
       case 'energy': return this.speak(r.energy == null ? "I'm plugged into the wall here — unlimited energy." : `I have ${r.energy - COST.speak} of ${MAX_ENERGY} kWh left${r.energy - COST.speak < 30 ? ' — I should charge soon!' : '.'}`);
       case 'whereami': return this.speak(`I'm at column ${r.x + 1}, row ${r.y + 1}, facing ${DIRS[r.dir].name}.`);
       case 'help': return this.out('With my current parts you can try: ' + [...w.parts].map((p) => PARTS[p].try).join(' · '));
@@ -607,7 +608,7 @@ export class Brain {
   // entry point: one line typed by the player
   async command(text) {
     if (this.dead) { this.out('…', 'error'); return 'dead'; }
-    const c = this.ctx, env = { macros: this.has('memory') ? c.macros : {}, names: this.has('memory') ? c.names : {} };
+    const c = this.ctx, env = { macros: this.has('memory') ? c.macros : {}, names: this.has('memory') ? c.names : {}, robotName: /^[a-z]+$/i.test(this.name) ? this.name.toLowerCase() : null };
     if (c.pending) {
       const frag = parseFragment(text, env);
       const pend = c.pending; c.pending = null;
