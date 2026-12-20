@@ -4,6 +4,8 @@ const ball = (color, size) => ({ type: 'ball', color, ...(size ? { size } : {}) 
 const crate = (color) => ({ type: 'crate', color });
 const BIN = { type: 'bin', color: null }, LAMP = { type: 'lamp', color: null, on: false }, PLANT = { type: 'plant', color: null };
 const BATT = { type: 'battery', color: null };
+const bot = (name, tint, parts, dir) => ({ type: 'robot', name, tint, parts, dir });
+const BASE = ['wheels', 'camera', 'speaker'];
 const onPad = (w, key) => { const p = w.byKey(key); return w.robot.x === p.x && w.robot.y === p.y; };
 const inBin = (w, key) => !!w.byKey(key).inBin;
 
@@ -127,12 +129,57 @@ export const LEVELS = [
     goal: (w) => w.ents.filter((e) => e.type === 'ball').every((e) => e.inBin),
   },
   {
+    id: 'radio', title: 'Radio Contact', part: ['radio'], par: 2,
+    brief: 'Bolt is not alone any more. The button that opens the door is in the other room, with Screw — a small helper robot with its own parts and its own language brain. Install the Radio and pass an order on. Everything up to the full stop is the message, so keep Bolt’s own orders in a separate sentence.',
+    goalText: 'Stand on the green pad',
+    hints: ['tell Screw to press the button', 'Screw, what do you see?', 'ask Screw to come to the button', 'go to the green pad'],
+    map: ['....#....', '.R..#..u.', '....#....', '##D##.S..', '.g..#....'], dir: 1,
+    legend: { g: pad('green'), u: { type: 'button', color: 'red', door: 'D' }, D: { type: 'door', color: null, open: false }, S: bot('Screw', 0x4dabf7, [...BASE, 'arm']) },
+    goal: (w) => onPad(w, 'g'),
+  },
+  {
+    id: 'team', title: 'Division of Labour', part: [], par: 2,
+    brief: 'Two helpers, two skill sets: Screw has an Arm but no Sprayer, Nail has a Sprayer but no Arm. Bolt can’t get into their room. Give each robot the job it can actually do — ask the wrong one and it will tell you which part it is missing.',
+    goalText: 'Ball in the bin, crate painted blue',
+    hints: ['tell Screw to put the ball in the bin', 'Nail, paint the crate blue', 'tell Nail to pick up the ball', 'tell Screw to put the ball in the bin and tell Nail to paint the crate blue'],
+    map: ['....#.....', '.R..#.o.n.', '....#.....', '....#S.c.N'], dir: 1,
+    legend: { o: ball('red'), n: BIN, c: crate('yellow'), S: bot('Screw', 0x4dabf7, [...BASE, 'arm'], 0), N: bot('Nail', 0xf06595, [...BASE, 'sprayer'], 0) },
+    goal: (w) => inBin(w, 'o') && w.byKey('c').color === 'blue',
+  },
+  {
+    id: 'plates', title: 'Hold the Door', part: [], par: 3,
+    brief: 'This door has no button: it stays open only while BOTH pressure plates are held down. Anything heavy will do — a crate… or a robot. Screw understands one simple order at a time (no Sequencer, no Coreference chip in there).',
+    goalText: 'Stand on the green pad',
+    hints: ['tell Screw to put the crate on the yellow plate', 'tell Screw to go to the white plate', 'tell Screw to put the crate on the plate', 'go to the green pad'],
+    map: ['.....#.....', '.R...#.c...', '.....#..y..', '##D###.S.w.', '.g...#.....'], dir: 1,
+    legend: { g: pad('green'), c: crate('red'), y: { type: 'plate', color: 'yellow' }, w: { type: 'plate', color: 'white' }, D: { type: 'door', color: null, open: false, needs: ['y', 'w'] }, S: bot('Screw', 0x4dabf7, [...BASE, 'arm'], 0) },
+    goal: (w) => onPad(w, 'g'),
+  },
+  {
+    id: 'relay', title: 'Out of Range', part: [], par: 2, radioRange: 5,
+    brief: 'Radios only reach 5 tiles here. Nail is next to the button but far out of range — Screw is in between, and Screw has a Radio too. A message can contain another message.',
+    goalText: 'Stand on the green pad',
+    hints: ['tell Nail to press the button', 'tell Screw to tell Nail to press the button', 'ask Screw to ask Nail what it sees', 'go to the green pad'],
+    map: ['....#...#....', '.R..#.S.#.N..', '....#...#..u.', '#D###...#....', '.g..#...#....'], dir: 1,
+    legend: { g: pad('green'), u: { type: 'button', color: 'red', door: 'D' }, D: { type: 'door', color: null, open: false }, S: bot('Screw', 0x4dabf7, [...BASE, 'radio']), N: bot('Nail', 0xf06595, [...BASE, 'arm']) },
+    goal: (w) => onPad(w, 'g'),
+  },
+  {
+    id: 'teach', title: 'Teach the Team', part: [], par: 2,
+    brief: 'Screw has a Memory chip, so Screw can learn words too — but only Screw will know them. Teach Screw a new word over the radio, then make Screw use it to clear up the room.',
+    goalText: 'Screw puts every ball in the bin using a word you taught it',
+    hints: ['tell Screw that tidy means put all the balls in the bin', 'Screw, tidy', 'tidy', 'tell Screw to forget tidy'],
+    map: ['....#......', '.R..#.o...o', '....#...n..', '....#S...o.'], dir: 1,
+    legend: { o: ball('red'), n: BIN, S: bot('Screw', 0x4dabf7, [...BASE, 'arm', 'quant', 'memory'], 0) },
+    goal: (w) => w.ents.filter((e) => e.type === 'ball').every((e) => e.inBin) && w.bot('Screw').brain.stats.macroUsed,
+  },
+  {
     id: 'sandbox', title: 'Sandbox', part: [], par: 0, sandbox: true, energy: 100,
     brief: 'Bolt is complete. No goal here — experiment! Stack up long sentences, teach words, switch parts off in the workshop and watch what breaks.',
     goalText: 'Free play',
     hints: ['put every ball except the blue ones in the bin then paint the bin pink', 'if the door is closed, open it and go to the purple pad', 'paint the crate next to the lamp green', 'whenever your energy is below 30, charge', 'party means dance and say woohoo', 'what is in the bin?'],
-    map: ['......#....', '.o..c.#..p.', '...l..D....', '.b....#.t..', '..n.u.#..k.', '.R..o.#q...', '...q..#....'], dir: 1,
-    legend: { o: ball('red'), b: ball('blue', 'big'), c: crate('yellow'), k: crate('red'), l: LAMP, n: BIN, t: PLANT, q: BATT, p: pad('purple'), u: { type: 'button', color: 'red', door: 'D' }, D: { type: 'door', color: null, open: false } },
+    map: ['......#....', '.o..c.#..p.', '...l..D....', '.b....#.t..', '..n.u.#..k.', '.R..o.#q...', '...q..#..S.'], dir: 1,
+    legend: { o: ball('red'), b: ball('blue', 'big'), c: crate('yellow'), k: crate('red'), l: LAMP, n: BIN, t: PLANT, q: BATT, S: bot('Screw', 0x4dabf7, [...BASE, 'arm', 'sprayer', 'sequencer', 'coref', 'memory', 'radio'], 0), p: pad('purple'), u: { type: 'button', color: 'red', door: 'D' }, D: { type: 'door', color: null, open: false } },
     goal: () => false,
   },
 ];

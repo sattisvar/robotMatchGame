@@ -44,6 +44,8 @@ aside { flex: 1; min-width: 330px; max-width: 480px; display: flex; flex-directi
 .msg.you { align-self: flex-end; background: #34407a; }
 .msg.info, .msg.speech, .msg.error, .msg.ask { align-self: flex-start; background: var(--panel2); border-left: 3px solid var(--dim); }
 .msg.speech { border-color: var(--good); } .msg.error { border-color: var(--bad); } .msg.ask { border-color: var(--ask); }
+.msg.radio { align-self: flex-start; background: #1d3350; border-left: 3px solid #4dabf7; font-style: italic; }
+.msg.other { margin-left: 18px; border-left-style: dashed; }
 .msg.sys { align-self: center; color: var(--dim); font-size: 12.5px; text-align: center; }
 #form { display: flex; gap: 8px; padding: 8px 14px; }
 #input { flex: 1; min-width: 0; font: inherit; font-size: 16px; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); background: #10142a; color: var(--text); outline: none; }

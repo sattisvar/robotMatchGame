@@ -63,10 +63,14 @@ export class View {
       g.position.copy(this.pos(e.x, e.y));
       this.root.add(g); this.ents.set(e.id, g);
     }
-    this.robot = this.buildRobot();
-    this.robot.position.copy(this.pos(world.robot.x, world.robot.y));
-    this.robot.rotation.y = -world.robot.dir * Math.PI / 2;
-    this.root.add(this.robot);
+    this.bots = world.all().map((r, i) => {
+      const g = this.buildRobot(i ? r.tint : 0xff8a3d);
+      if (i) g.scale.setScalar(1.15);
+      g.position.copy(this.pos(r.x, r.y)); g.rotation.y = -r.dir * Math.PI / 2;
+      this.root.add(g);
+      return { r, g, fx: { name: null, t: 0 } };
+    });
+    this.robot = this.bots[0].g;
     this.orbit.dist = Math.max(w * 1.2, h * 1.95) + 2;
     this.orbit.az = 0;
     this.syncParts(true);
@@ -77,6 +81,7 @@ export class View {
     g.userData.cm = cm;
     switch (e.type) {
       case 'pad': { const p = box(0.86, 0.05, 0.86, cm, 0, 0.03, 0); p.castShadow = false; cm.emissive = new THREE.Color(HEX[e.color]); cm.emissiveIntensity = 0.25; g.add(p); break; }
+      case 'plate': { const p = box(0.8, 0.08, 0.8, cm, 0, 0.05, 0); p.castShadow = false; g.add(box(0.9, 0.04, 0.9, mat(0x3a3f55), 0, 0.02, 0), p); g.userData.top = p; break; }
       case 'button': g.add(cyl(0.3, 0.34, 0.08, mat(0x555b75), 0, 0.04, 0), cyl(0.2, 0.2, 0.1, cm, 0, 0.11, 0)); break;
       case 'door': {
         const pm = mat(0x6b7299);
@@ -104,9 +109,9 @@ export class View {
     }
     return g;
   }
-  buildRobot() {
+  buildRobot(tint) {
     const g = new THREE.Group(), body = new THREE.Group(), P = {};
-    const steel = mat(0xe9edf7, { metalness: 0.35, roughness: 0.4 }), dark = mat(0x2c3044), accent = mat(0xff8a3d);
+    const steel = mat(0xe9edf7, { metalness: 0.35, roughness: 0.4 }), dark = mat(0x2c3044), accent = mat(tint);
     body.add(box(0.5, 0.4, 0.46, steel, 0, 0.2, 0), box(0.52, 0.06, 0.48, accent, 0, 0.05, 0), box(0.38, 0.28, 0.36, steel, 0, 0.56, 0), box(0.2, 0.04, 0.2, dark, 0, 0.41, 0));
     P.wheels = new THREE.Group();
     for (const sx of [-1, 1]) for (const sz of [-1, 1]) P.wheels.add(mesh(new THREE.CylinderGeometry(0.13, 0.13, 0.08, 16).rotateZ(Math.PI / 2), dark, sx * 0.3, -0.03, sz * 0.15));
@@ -118,6 +123,8 @@ export class View {
     P.speaker.add(cyl(0.012, 0.012, 0.22, dark, 0.1, 0.8, 0.08, 8), mesh(new THREE.SphereGeometry(0.04, 10, 8), mat(0xe5484d, { emissive: 0xe5484d, emissiveIntensity: 0.6 }), 0.1, 0.92, 0.08), mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.02, 16).rotateX(Math.PI / 2), dark, 0, 0.22, -0.235));
     P.sprayer = new THREE.Group();
     P.sprayer.add(cyl(0.07, 0.07, 0.2, mat(0x8e4ec6), -0.31, 0.3, 0), mesh(new THREE.CylinderGeometry(0.02, 0.04, 0.14, 10).rotateX(Math.PI / 2), dark, -0.31, 0.38, -0.12));
+    P.radio = new THREE.Group();
+    P.radio.add(cyl(0.012, 0.012, 0.34, dark, 0.14, 0.87, 0.1), mesh(new THREE.SphereGeometry(0.04, 10, 8), mat(0x51cf66, { emissive: 0x51cf66, emissiveIntensity: 1 }), 0.14, 1.05, 0.1));
     Object.keys(CHIP_HEX).forEach((k, i) => { P[k] = box(0.07, 0.07, 0.03, mat(CHIP_HEX[k], { emissive: CHIP_HEX[k], emissiveIntensity: 0.8 }), -0.15 + (i % 4) * 0.1, 0.3 - Math.floor(i / 4) * 0.1, 0.24); });
     for (const p of Object.values(P)) { body.add(p); p.visible = false; p.scale.setScalar(0.001); }
     g.add(body);
@@ -126,15 +133,14 @@ export class View {
     return g;
   }
   syncParts(instant) {
-    const { P } = this.robot.userData;
-    for (const [k, o] of Object.entries(P)) {
-      const on = this.world.parts.has(k);
+    for (const b of this.bots) for (const [k, o] of Object.entries(b.g.userData.P)) {
+      const on = b.r.parts.has(k);
       o.userData.target = on ? 1 : 0.001;
       if (on) o.visible = true;
       if (instant) { o.scale.setScalar(o.userData.target); o.visible = on; }
     }
   }
-  event(name) { this.fx = { name, t: 0 }; }
+  event(name, data, r) { const b = this.bots.find((x) => x.r === r) || this.bots[0]; b.fx = { name, t: 0 }; }
   headScreen() {
     const v = this.robot.position.clone(); v.y += 1.6; v.project(this.camera);
     const r = this.canvas.getBoundingClientRect();
@@ -151,32 +157,39 @@ export class View {
     this.camera.lookAt(0, 0, 0);
     this.camera.updateProjectionMatrix();
     if (!this.world) return;
-    const w = this.world, r = w.robot, R = this.robot, { body, P } = R.userData;
+    const w = this.world;
+    for (const bt of this.bots) {
+    const r = bt.r, R = bt.g, { body, P } = R.userData, main = bt === this.bots[0];
     R.position.lerp(this.pos(r.x, r.y), k);
     let target = -r.dir * Math.PI / 2, d = target - R.rotation.y;
     d = Math.atan2(Math.sin(d), Math.cos(d));
     R.rotation.y += d * k;
     for (const p of Object.values(P)) { const s = p.scale.x + (p.userData.target - p.scale.x) * k; p.scale.setScalar(s); if (s < 0.01 && p.userData.target < 0.01) p.visible = false; }
-    const lift = w.parts.has('wheels') ? 0.16 : 0;
-    this.fx.t += dt;
+    const lift = r.parts.has('wheels') ? 0.16 : 0;
+    bt.lift = lift;
+    bt.fx.t += dt;
     let by = lift, shake = 0;
-    const f = this.fx;
+    const f = bt.fx;
     if (f.name === 'happy' || f.name === 'dance' || f.name === 'win') { if (f.t < 1.2) by += Math.abs(Math.sin(f.t * 10)) * 0.18; else f.name = null; }
     else if (f.name === 'error' || f.name === 'sad') { if (f.t < 0.5) shake = Math.sin(f.t * 50) * 0.04; else f.name = null; }
+    else if (f.name === 'radio') { if (f.t < 0.9) by += Math.sin(f.t * 14) * 0.03 + 0.05; else f.name = null; }
     else if (f.name === 'ask') { if (f.t < 0.8) body.rotation.z = Math.sin(f.t * 8) * 0.12; else { f.name = null; body.rotation.z = 0; } }
     body.position.y += (by - body.position.y) * Math.min(1, k * 2);
     body.position.x = shake;
-    body.rotation.x += ((this.dead ? 0.35 : 0) - body.rotation.x) * k;
+    body.rotation.x += ((main && this.dead ? 0.35 : 0) - body.rotation.x) * k;
+    }
     for (const e of w.ents) {
       const g = this.ents.get(e.id);
       let tp = this.pos(e.x, e.y), ts = 1;
-      if (e.held) { tp = R.position.clone().add(new THREE.Vector3(0.46, 0.5 + lift * 1.4, -0.66).applyAxisAngle(new THREE.Vector3(0, 1, 0), R.rotation.y)); ts = 0.6; }
+      if (e.held) { const hb = this.bots.find((b) => b.r === e.holder) || this.bots[0], R = hb.g, lift = hb.lift || 0; tp = R.position.clone().add(new THREE.Vector3(0.46, 0.5 + lift * 1.4, -0.66).multiplyScalar(R.scale.x / 1.4).applyAxisAngle(new THREE.Vector3(0, 1, 0), R.rotation.y)); ts = 0.6; }
       else if (e.inBin) { tp.y = 0.15; ts = 0.45; }
       g.position.lerp(tp, e.held ? Math.min(1, k * 2.5) : k);
       g.scale.setScalar(g.scale.x + (ts - g.scale.x) * k);
       if (e.type !== 'battery' && e.type !== 'bin' && e.type !== 'door' && e.type !== 'lamp' && e.type !== 'plant') g.userData.cm.color.lerp(new THREE.Color(HEX[e.color] ?? 0x9aa0b4), k);
       if (e.type === 'battery') g.userData.cm.color.lerp(new THREE.Color(e.empty ? 0x5b6072 : 0x1f9d55), k);
       if (e.type === 'bin' && e.color) g.userData.cm.color.lerp(new THREE.Color(HEX[e.color]), k);
+      if (e.type === 'plate') { const p = g.userData.top; p.position.y += ((e.pressed ? 0.025 : 0.05) - p.position.y) * k; g.userData.cm.emissive.copy(g.userData.cm.color); g.userData.cm.emissiveIntensity = e.pressed ? 0.7 : 0.05; }
+      if (e.type === 'button' && e.on != null) { g.userData.cm.emissive.copy(g.userData.cm.color); g.userData.cm.emissiveIntensity = e.on ? 0.9 : 0; }
       if (e.type === 'pad') g.userData.cm.emissive.copy(g.userData.cm.color);
       if (e.type === 'door') { const p = g.userData.panel; p.position.y += ((e.open ? -0.46 : 0.5) - p.position.y) * k; }
       if (e.type === 'lamp') { g.userData.bulb.emissiveIntensity += ((e.on ? 1.6 : 0) - g.userData.bulb.emissiveIntensity) * k; g.userData.light.intensity += ((e.on ? 6 : 0) - g.userData.light.intensity) * k; }

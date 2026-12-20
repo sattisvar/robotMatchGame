@@ -1,6 +1,6 @@
 // node test/test.mjs — solves every mission through the NLP pipeline and checks a batch of sentences.
 import { parse } from '../js/nlp.js';
-import { World, Brain, PARTS } from '../js/sim.js';
+import { World, boot, PARTS } from '../js/sim.js';
 import { LEVELS } from '../js/levels.js';
 
 let fails = 0;
@@ -19,6 +19,11 @@ const SOLUTIONS = {
   learn: [['tidy means put all the balls in the bin', 'tidy'], ['when I say cleanup, put every ball in the bin', 'please cleanup']],
   charge: [['charge then go to the green pad'], ['if your energy is below 30, recharge', 'go to the green pad'], ['use the battery', 'go to the green pad']],
   haul: [['whenever your energy is below 35, charge', 'put all the balls in the bin'], ['charge', 'put two balls in the bin', 'charge yourself with the full battery', 'put all the balls in the bin']],
+  radio: [['tell Screw to press the button', 'go to the green pad'], ['screw, push the red button. go to the green pad'], ['ask screw to open the door', 'bolt, go to the pad']],
+  team: [['tell Screw to put the ball in the bin', 'Nail, paint the crate blue'], ['tell Screw to put the ball in the bin and tell Nail to paint the crate blue'], ['Screw, pick up the ball, Nail, paint the crate blue', 'screw: drop the ball in the bin']],
+  plates: [['tell Screw to put the crate on the yellow plate', 'tell Screw to go to the white plate', 'go to the green pad'], ['tell Screw to put the crate on the plate', 'the white one', 'screw, stand on the yellow plate', 'go to the pad']],
+  relay: [['tell Screw to tell Nail to press the button', 'go to the green pad'], ['screw, ask nail to open the door. go to the green pad']],
+  teach: [['tell Screw that tidy means put all the balls in the bin', 'Screw, tidy'], ['teach screw: when i say clean, put every ball in the bin', 'tell screw to clean']],
   paint: [['piant all the craets blue'], ['paint the nearest crate blue', 'paint the other ones blue']],
 };
 async function play(level, cmds, verbose) {
@@ -27,7 +32,7 @@ async function play(level, cmds, verbose) {
   LEVELS.slice(0, upto + 1).forEach((l) => l.part.forEach((p) => w.parts.add(p)));
   if (level.sandbox) Object.keys(PARTS).forEach((p) => w.parts.add(p));
   const log = [];
-  const b = new Brain(w, { say: (t, k) => log.push(`[${k}] ${t}`), trace: (t) => log.push('  ~ ' + t) });
+  const b = boot(w, { say: (t, k, r) => log.push(`[${k}] ${r && r !== w.robot ? r.name + ': ' : ''}${t}`), trace: (t) => log.push('  ~ ' + t) });
   b.hooks.beforeRun = () => { if (b.stats.commands === 1 && level.onFirstCommand) level.onFirstCommand(w); };
   for (const c of cmds) { log.push('> ' + c); await b.command(c); }
   if (verbose) console.log(log.join('\n'));
@@ -90,6 +95,24 @@ for (const [cmds, fn] of checks) {
 {
   const { log } = await play(LEVELS[2], ['pick up the ball and drop it']);
   ok(log.at(-1).includes('Sequencer') || log.at(-1).includes('Coreference'), 'missing module msg: ' + log.at(-1));
+}
+// several robots: each one understands only what its own parts allow
+{
+  const L = (id) => LEVELS.find((l) => l.id === id);
+  let r = await play(L('radio'), ['tell Screw to press the button then go to the green pad']);
+  ok(!L('radio').goal(r.w) && r.log.some((l) => l.includes('Screw:') && l.includes('Sequencer')), 'helper without sequencer refuses: ' + r.log.join(' / '));
+  r = await play(L('team'), ['tell Nail to pick up the ball']);
+  ok(r.log.at(-1).includes('Nail:') && r.log.at(-1).includes('Arm'), 'wrong helper names its missing part: ' + r.log.at(-1));
+  r = await play(L('relay'), ['tell Nail to press the button']);
+  ok(r.log.at(-1).includes('out of radio range') && !r.w.byKey('D').open, 'range limit: ' + r.log.at(-1));
+  r = await play(L('plates'), ['tell Screw to put the crate on the yellow plate', 'tell Screw to go to the white plate', 'tell Screw to go home']);
+  ok(!r.w.byKey('D').open, 'door closes when a plate is released');
+  r = await play(L('teach'), ['tell Screw that tidy means put all the balls in the bin', 'tidy']);
+  ok(!L('teach').goal(r.w), 'only the robot that was taught knows the word');
+  r = await play(L('radio'), ['where is screw?', 'tell screw to come to you', 'pick up screw']);
+  ok(r.log.some((l) => l.includes('“come to Bolt”')) && /can't lift|no Arm|Arm/.test(r.log.at(-1)), 'bots as things: ' + r.log.join(' / '));
+  r = await play(LEVELS.at(-1), ['tell screw to pick up the crate', 'the red one', 'tell screw to paint it green and go home']);
+  ok(r.w.byKey('k').color === 'green' && r.w.byKey('k').holder === r.w.bot('screw'), 'relayed clarification + helper coreference: ' + r.log.join(' / '));
 }
 ok(!parse('flibber the wotsit').ok, 'nonsense rejected');
 console.log(fails ? `${fails} FAILED` : 'ALL PASSED');
