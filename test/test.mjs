@@ -24,6 +24,10 @@ const SOLUTIONS = {
   plates: [['tell Screw to put the crate on the yellow plate', 'tell Screw to go to the white plate', 'go to the green pad'], ['tell Screw to put the crate on the plate', 'the white one', 'screw, stand on the yellow plate', 'go to the pad']],
   relay: [['tell Screw to tell Nail to press the button', 'go to the green pad'], ['screw, ask nail to open the door. go to the green pad']],
   teach: [['tell Screw that tidy means put all the balls in the bin', 'Screw, tidy'], ['teach screw: when i say clean, put every ball in the bin', 'tell screw to clean']],
+  flicker: [['whenever the lamp is off, turn it on', 'put all the balls in the bin'], ['whenever the light is not on, switch it on. put every ball in the bin']],
+  sort: [['whenever you are holding a red ball, put it in the red bin', 'whenever you are holding a blue ball, put it in the blue bin', 'pick up every ball'], ['repeat 4 times: pick up a ball then if you are holding a red ball, put it in the red bin, otherwise put it in the blue bin']],
+  alarm: [['never step on the red pads', 'go to the green pad'], ['never go on a red pad. go to the green pad'], ['go north then go east 6 then go south']],
+  doorman: [['tell Screw: whenever the door is closed, press the button', 'put all the balls in the bin'], ['screw, whenever the door is not open, push the button', 'put every ball in the bin']],
   paint: [['piant all the craets blue'], ['paint the nearest crate blue', 'paint the other ones blue']],
 };
 async function play(level, cmds, verbose) {
@@ -113,6 +117,30 @@ for (const [cmds, fn] of checks) {
   ok(r.log.some((l) => l.includes('“come to Bolt”')) && /can't lift|no Arm|Arm/.test(r.log.at(-1)), 'bots as things: ' + r.log.join(' / '));
   r = await play(LEVELS.at(-1), ['tell screw to pick up the crate', 'the red one', 'tell screw to paint it green and go home']);
   ok(r.w.byKey('k').color === 'green' && r.w.byKey('k').holder === r.w.bot('screw'), 'relayed clarification + helper coreference: ' + r.log.join(' / '));
+}
+// rules: if (now) vs when (once, later) vs whenever (standing) vs never (prohibition) vs until (loop)
+{
+  const L = (id) => LEVELS.find((l) => l.id === id);
+  let r = await play(L('flicker'), ['if the lamp is off, turn it on', 'put all the balls in the bin']);
+  ok(!L('flicker').goal(r.w) && r.log.some((l) => l.includes('too dark')), '“if” is forgotten, the dark wins: ' + r.log.slice(-2).join(' / '));
+  r = await play(L('alarm'), ['go to the green pad']);
+  ok(r.w.alarm && !L('alarm').goal(r.w), 'shortest way trips the alarm');
+  r = await play(L('alarm'), ["don't go to the red pad", 'go to the green pad']);
+  ok(r.w.alarm, '“don’t” is a one-off');
+  r = await play(L('alarm'), ['never go near the red pads', 'go to the green pad', 'go east 3', 'forget rules', 'go to a red pad']);
+  ok(!L('alarm').goal(r.w) && r.log.some((l) => l.includes('never to go')) && r.w.alarm, 'no way round → refuse; forget lifts it: ' + r.log.join(' / '));
+  r = await play(L('alarm'), ['go forward until you are next to a red pad']);
+  ok(r.w.robot.x === 2 && !r.w.alarm, 'until stops in time: x=' + r.w.robot.x);
+  r = await play(L('alarm'), ['never step on the red pads', 'go forward until you are blocked']);
+  ok(r.w.robot.x === 2, 'blocked by a prohibition: x=' + r.w.robot.x);
+  r = await play(L('doorman'), ['tell Screw to press the button', 'put all the balls in the bin']);
+  ok(!L('doorman').goal(r.w), 'door shuts without the standing rule');
+  r = await play(L('doorman'), ['when the door is open, go to the bin', 'tell screw to press the button', 'tell screw to press the button']);
+  ok(Math.abs(r.w.robot.x - r.w.byKey('n').x) + Math.abs(r.w.robot.y - r.w.byKey('n').y) === 1 && r.b.ctx.rules.length === 0, '“when” waits, fires once, is gone: ' + r.log.join(' / '));
+  r = await play(LEVELS.at(-1), ['never paint the bin', 'paint the bin red', 'never dance', 'dance', 'never pick up a crate', 'pick up the yellow crate', 'pick up the ball next to the bin']);
+  ok(r.w.byKey('n').color === null && r.log.some((l) => l.includes('never to dance')) && r.w.robot.holding && r.w.robot.holding.type === 'ball', 'prohibitions on actions: ' + r.log.join(' / '));
+  r = await play(LEVELS.at(-1), ['while the lamp is off, turn it on', 'turn left until you are blocked']);
+  ok(r.w.byKey('l').on, 'while loop');
 }
 ok(!parse('flibber the wotsit').ok, 'nonsense rejected');
 console.log(fails ? `${fails} FAILED` : 'ALL PASSED');
