@@ -49,3 +49,10 @@ On any other host the wrapper is a no-op.
 `.github/workflows/build.yml` runs the tests on every push and pull request. When a GitHub
 release is published it also builds `robotmatch-crazygames.zip` and attaches it to that release,
 so the package can be downloaded from the release page.
+
+## Public site (GitHub Pages)
+
+Every push to `main` runs `tools/build-pages.mjs` in CI and deploys `dist/pages/` to GitHub Pages.
+The build adds a version stamp (`?v=<commit>`) to the script and stylesheet addresses, so returning
+players get the new release instead of files cached by their browser.
+One-time repository setting: **Settings → Pages → Source: GitHub Actions**.

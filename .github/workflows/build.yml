@@ -2,6 +2,9 @@ name: Build
 
 # Tests on every push and pull request; on every published release the CrazyGames
 # package is built and attached to the release as robotmatch-crazygames.zip.
+# Every push to main also publishes the public site to GitHub Pages, with a
+# version stamp on the script addresses so browsers don't reuse old files.
+# (Repository setting needed once: Settings → Pages → Source: GitHub Actions.)
 on:
   push:
     branches: [main]
@@ -39,3 +42,29 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.event.release.tag_name }}
         run: gh release upload "$TAG" dist/robotmatch-crazygames.zip --clobber
+
+  pages:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    concurrency:
+      group: pages
+      cancel-in-progress: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Build the site with version-stamped addresses
+        run: node tools/build-pages.mjs "$GITHUB_SHA"
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist/pages
+      - id: deploy
+        uses: actions/deploy-pages@v4
