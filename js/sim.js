@@ -42,7 +42,7 @@ export class World {
         const d = def.legend[ch];
         if (!d) throw new Error('bad map char ' + ch);
         if (d.type === 'robot') {
-          this.others.push({ id: 'bot:' + d.name.toLowerCase(), type: 'robot', key: ch, name: d.name, tint: d.tint, x, y, dir: d.dir ?? 2, holding: null, energy: null, parts: new Set(d.parts), home: { x, y } });
+          this.others.push({ id: 'bot:' + d.name.toLowerCase(), type: 'robot', key: ch, name: def.alias?.[d.name] || d.name, tint: d.tint, x, y, dir: d.dir ?? 2, holding: null, energy: null, parts: new Set(d.parts), home: { x, y } });
           return;
         }
         this.ents.push({ id: id++, key: ch, x, y, color: null, ...d, ...(d.type === 'bin' ? { contents: [] } : {}) });
@@ -53,7 +53,7 @@ export class World {
     for (const e of this.ents) if (e.type === 'button') e.link = this.ents.find((d) => d.key === e.door)?.id;
   }
   ent(id) { return this.ents.find((e) => e.id === id); }
-  byKey(k) { return this.ents.find((e) => e.key === k); }
+  byKey(k) { return this.ents.find((e) => e.key === k) || this.others.find((b) => b.key === k); }
   solid(e) { return !(FLAT.has(e.type) || (e.type === 'door' && e.open) || e.held || e.inBin); }
   at(x, y) { return this.ents.filter((e) => e.x === x && e.y === y && !e.held && !e.inBin); }
   all() { return [this.robot, ...this.others]; }

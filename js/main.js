@@ -11,7 +11,10 @@ const TAG_COLOR = { BOT: '#4dabf7', VERB: '#ff8a3d', NOUN: '#3dd68c', ADJ: '#60a
 let save = { stars: {}, done: 0, name: '' };
 const botName = () => save.name || 'Bolt';
 // mission texts are written with the default name; show the player's own
-const nm = (s) => s.replace(/\bBolt\b/g, botName());
+// a helper robot that shares the player's robot's name gets a spare name on that mission
+const SPARE = ['Rivet', 'Cog'];
+let alias = {};
+const nm = (s) => Object.entries(alias).reduce((t, [a, b]) => t.replace(new RegExp('\\b' + a + '\\b', 'g'), b), s).replace(/\bBolt\b/g, botName());
 const persist = () => platform.store('bolt-save', JSON.stringify(save));
 
 const view = new View($('view'));
@@ -39,10 +42,12 @@ function availableParts() { return LEVELS.slice(0, li + 1).flatMap((l) => l.part
 function load(i) {
   li = Math.max(0, Math.min(LEVELS.length - 1, i));
   level = LEVELS[li]; won = false; busy = false;
-  world = new World(level);
+  alias = {};
+  const helpers = Object.values(level.legend).filter((d) => d.type === 'robot').map((d) => d.name);
+  for (const h of helpers) if (h.toLowerCase() === botName().toLowerCase()) alias[h] = SPARE.find((s) => !helpers.includes(s));
+  world = new World({ ...level, alias });
   for (const p of availableParts()) if (!level.part.includes(p)) world.parts.add(p);
-  // a helper robot already carries that name on this mission → the player's robot goes by Bolt here
-  world.robot.name = world.bot(botName()) ? 'Bolt' : botName();
+  world.robot.name = botName();
   const helper = (b) => (b && b !== world.robot ? b.name : null);
   brain = boot(world, {
     say: (t, k, b) => { log(t, k, helper(b)); if (!helper(b) && !k.startsWith('radio') && (k !== 'info' || t.length < 90)) bubble(t, k); },
@@ -59,7 +64,7 @@ function load(i) {
   $('log').innerHTML = ''; $('win').hidden = true; $('levels').hidden = true; $('bubble').hidden = true;
   $('levelbtn').textContent = `${level.sandbox ? '∞' : li + 1 + '/' + (LEVELS.length - 1)} · ${level.title} ▾`;
   $('mission').innerHTML = `<h3>${esc(level.title)}</h3><p>${esc(nm(level.brief))}</p>`;
-  $('hints').innerHTML = level.hints.map((h) => `<button type="button">${esc(h)}</button>`).join('');
+  $('hints').innerHTML = level.hints.map((h) => `<button type="button">${esc(nm(h))}</button>`).join('');
   lastParse = null; traces = []; heard = [];
   renderGoal(); renderInstall(); renderShop(); renderBrain();
   log(level.part.length ? `New part${level.part.length > 1 ? 's' : ''} delivered! Install ${level.part.length > 1 ? 'them' : 'it'} to continue.` : 'Type an instruction in plain English.', 'sys');
