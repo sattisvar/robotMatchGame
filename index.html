@@ -18,6 +18,7 @@
       <button id="next" title="Next mission">›</button>
     </div>
     <div class="tools">
+      <button id="rename" title="Rename your robot">🤖 <span id="botname">Bolt</span> ✎</button>
       <button id="speed" title="Robot speed">1×</button>
       <button id="reset" title="Restart mission">↺ Restart</button>
     </div>
@@ -30,12 +31,20 @@
       <div id="install" hidden></div>
       <div id="win" hidden></div>
       <div id="levels" hidden></div>
+      <div id="naming" hidden>
+        <form class="card" id="nameform" autocomplete="off">
+          <h2>Name your robot</h2>
+          <p>You are about to build a robot, part by part, and teach it to understand you. What will you call it?</p>
+          <input id="nameinput" maxlength="16" placeholder="Bolt" autocapitalize="words" spellcheck="false" enterkeyhint="done">
+          <button class="primary" id="nameok">Start building →</button>
+        </form>
+      </div>
     </section>
     <aside>
       <div id="mission"></div>
       <div id="log" aria-live="polite"></div>
       <form id="form" autocomplete="off">
-        <input id="input" placeholder="Tell Bolt what to do…" autocapitalize="off" spellcheck="false" enterkeyhint="send">
+        <input id="input" placeholder="Tell your robot what to do…" autocapitalize="off" spellcheck="false" enterkeyhint="send">
         <button id="send">Send</button>
       </form>
       <div id="hints"></div>

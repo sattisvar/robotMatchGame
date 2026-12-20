@@ -219,6 +219,7 @@ export function tokenize(text, env = {}) {
     if (/^\d+$/.test(t)) return { text: t, word: t, cands: [{ tag: 'NUM', sem: +t }] };
     if (/^[,:]$/.test(t)) return { text: t, word: t, cands: [{ tag: 'SEP', sem: ',' }] };
     if (/^[.;!?]$/.test(t)) return { text: t, word: t, cands: [{ tag: 'SEP', sem: '.' }] };
+    if (env.robotName && t === env.robotName) return { text: t, word: t, cands: [{ tag: 'FILLER', sem: t }] };
     if (env.macros && env.macros[t]) return { text: t, word: t, cands: [{ tag: 'MACRO', sem: t }] };
     if (env.names && env.names[t] !== undefined) return { text: t, word: t, cands: [{ tag: 'NAME', sem: t }] };
     let l = lemma(t), fixedFrom;
@@ -277,7 +278,17 @@ class Parser {
     let sep = null;
     for (;;) {
       sep = null;
-      for (let s; (s = this.eat('SEP'));) sep = s.sem === 'after' ? 'after' : sep;
+      for (;;) {
+        const s = this.eat('SEP');
+        if (s) sep = s.sem === 'after' ? 'after' : sep;
+        // a vocative or politeness on its own: "bolt, go forward" / "please, …"
+        else if (this.is('FILLER')) {
+          let k = 1;
+          while (this.is('FILLER', undefined, k)) k++;
+          if (this.p + k < this.t.length && !this.is('SEP', undefined, k)) break;
+          this.p += k;
+        } else break;
+      }
       if (this.end) break;
       const prefixAfter = sep === 'after' && (list.length === 0);
       const unit = this.unit();

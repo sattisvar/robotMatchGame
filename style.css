@@ -26,12 +26,14 @@ main { flex: 1; display: flex; min-height: 0; }
 #install button { background: var(--accent); color: #1b1f33; border: 0; font-weight: 700; padding: 12px 18px; border-radius: 12px; box-shadow: 0 6px 24px #ff8a3d66; animation: pulse 1.4s infinite; text-align: left; }
 #install small { display: block; font-weight: 500; opacity: .8; }
 @keyframes pulse { 50% { transform: scale(1.04); } }
-#win, #levels { position: absolute; inset: 0; background: #0d1020d9; display: flex; align-items: center; justify-content: center; padding: 16px; z-index: 5; }
-#win[hidden], #levels[hidden], #install[hidden], #bubble[hidden] { display: none; }
+#win, #levels, #naming { position: absolute; inset: 0; background: #0d1020d9; display: flex; align-items: center; justify-content: center; padding: 16px; z-index: 5; }
+#win[hidden], #levels[hidden], #naming[hidden], #install[hidden], #bubble[hidden] { display: none; }
 .card { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 22px 26px; max-width: 460px; width: 100%; text-align: center; max-height: 100%; overflow: auto; }
 .card h2 { margin: 0 0 6px; } .stars { font-size: 38px; letter-spacing: 6px; color: var(--ask); } .stars i { color: #444b6e; font-style: normal; }
 .card .primary { background: var(--accent); color: #1b1f33; border: 0; font-weight: 700; padding: 10px 20px; margin: 12px 4px 0; }
 .card p { color: var(--dim); }
+#nameinput { display: block; width: 100%; margin: 14px 0 4px; font: inherit; font-size: 20px; text-align: center; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); background: #10142a; color: var(--text); outline: none; }
+#nameinput:focus { border-color: var(--accent); }
 .lvlgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; text-align: left; margin-top: 12px; }
 .lvlgrid button { text-align: left; } .lvlgrid button[disabled] { opacity: .4; cursor: not-allowed; } .lvlgrid small { color: var(--ask); display: block; }
 aside { flex: 1; min-width: 330px; max-width: 480px; display: flex; flex-direction: column; background: var(--panel); border-left: 1px solid var(--line); min-height: 0; }
