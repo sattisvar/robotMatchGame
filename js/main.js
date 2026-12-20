@@ -81,6 +81,7 @@ function renderInstall() {
 }
 function install(p, on = true) {
   if (on) world.parts.add(p); else world.parts.delete(p);
+  world.update();
   view.syncParts(); view.event(on ? 'happy' : 'sad');
   log(on ? `${PARTS[p].icon} ${PARTS[p].name} installed. ${PARTS[p].desc} Try: ${PARTS[p].try}` : `${PARTS[p].icon} ${PARTS[p].name} removed.`, 'sys');
   renderInstall(); renderShop();

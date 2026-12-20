@@ -28,6 +28,8 @@ const SOLUTIONS = {
   sort: [['whenever you are holding a red ball, put it in the red bin', 'whenever you are holding a blue ball, put it in the blue bin', 'pick up every ball'], ['repeat 4 times: pick up a ball then if you are holding a red ball, put it in the red bin, otherwise put it in the blue bin']],
   alarm: [['never step on the red pads', 'go to the green pad'], ['never go on a red pad. go to the green pad'], ['go north then go east 6 then go south']],
   doorman: [['tell Screw: whenever the door is closed, press the button', 'put all the balls in the bin'], ['screw, whenever the door is not open, push the button', 'put every ball in the bin']],
+  glass: [['go to the window', 'go to the green pad'], ['go south 5 then go east 5. go to the green pad']],
+  peek: [['open the door', 'go through the door', 'put the ball in the bin'], ['when you see a ball, put it in the bin', 'open the door then go through the door']],
   paint: [['piant all the craets blue'], ['paint the nearest crate blue', 'paint the other ones blue']],
 };
 async function play(level, cmds, verbose) {
@@ -141,6 +143,25 @@ for (const [cmds, fn] of checks) {
   ok(r.w.byKey('n').color === null && r.log.some((l) => l.includes('never to dance')) && r.w.robot.holding && r.w.robot.holding.type === 'ball', 'prohibitions on actions: ' + r.log.join(' / '));
   r = await play(LEVELS.at(-1), ['while the lamp is off, turn it on', 'turn left until you are blocked']);
   ok(r.w.byKey('l').on, 'while loop');
+}
+// limited sight: a robot only knows what its camera has shown it
+{
+  const L = (id) => LEVELS.find((l) => l.id === id);
+  let r = await play(L('glass'), ['go to the green pad']);
+  ok(!L('glass').goal(r.w) && r.log.at(-1).includes("can't see any green pad"), 'unseen things are unknown: ' + r.log.at(-1));
+  r = await play(L('glass'), ['go to the window', 'go home', 'where is the green pad?']);
+  ok(r.log.at(-1).includes('I remember'), 'remembered but out of sight: ' + r.log.at(-1));
+  r = await play(L('peek'), ['put the ball in the bin']);
+  ok(!L('peek').goal(r.w), 'ball behind a closed door is unknown');
+  for (let i = 0; i < 4; i++) {
+    r = await play(L('eyes2'), ['what color is the ball?', 'ask Screw what color the ball is']);
+    const col = r.w.byKey('o').color;
+    ok(r.log.some((l) => l.includes("can't see any ball")) && r.log.at(-1).includes('Screw:') && r.log.at(-1).includes(col), 'helper sees what I cannot: ' + r.log.slice(-3).join(' / '));
+    await r.b.command(`go to the ${col} pad`);
+    ok(L('eyes2').goal(r.w, r.b.stats), 'borrowed eyes solved for ' + col);
+  }
+  r = await play(L('radio'), ['what do you see?']);
+  ok(r.log.at(-1).includes('window') && r.log.at(-1).includes('button'), 'windows are things: ' + r.log.at(-1));
 }
 ok(!parse('flibber the wotsit').ok, 'nonsense rejected');
 console.log(fails ? `${fails} FAILED` : 'ALL PASSED');
