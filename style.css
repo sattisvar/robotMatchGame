@@ -14,6 +14,10 @@ main { flex: 1; display: flex; min-height: 0; }
 #goal { position: absolute; top: 12px; left: 12px; right: 12px; pointer-events: none; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 #goal .pill { background: #0d1020cc; border: 1px solid var(--line); border-radius: 999px; padding: 5px 14px; backdrop-filter: blur(4px); }
 #goal .pill b { color: var(--accent); }
+#goal .energy i { display: inline-block; width: 70px; height: 8px; background: #343b5c; border-radius: 4px; vertical-align: middle; margin-left: 6px; overflow: hidden; }
+#goal .energy u { display: block; height: 100%; background: var(--good); transition: width .2s; }
+#goal .energy.low u { background: var(--bad); } #goal .energy.low b { color: var(--bad); }
+.costs { color: #c9d1f5; line-height: 1.7; }
 #bubble { position: absolute; transform: translate(-50%, -100%); max-width: min(320px, 70%); background: #fff; color: #1b1f33; padding: 8px 12px; border-radius: 12px; font-weight: 500; box-shadow: 0 6px 20px #0006; pointer-events: none; }
 #bubble::after { content: ""; position: absolute; left: 50%; bottom: -7px; margin-left: -7px; border: 7px solid transparent; border-top-color: #fff; border-bottom: 0; }
 #bubble.error { background: #ffe3e3; } #bubble.error::after { border-top-color: #ffe3e3; }

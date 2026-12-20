@@ -1,6 +1,6 @@
-# Bolt — words → actions
+# RobotMatch — words → actions
 
-A browser puzzle game: build a robot part by part and command it in plain English.
+A browser puzzle game: build a robot (Bolt) part by part and command it in plain English.
 Every part is a real language-understanding ability (object recognition, clause splitting,
 pronoun resolution, spatial relations, quantifiers, conditions, learning new words, typo repair).
 There is **no LLM and no ML model** — the whole pipeline is hand-written rules in `js/nlp.js`,
@@ -28,7 +28,7 @@ Solves every mission through the language engine and checks ~25 extra sentences.
 
 - `js/nlp.js` — tokenizer, lemmatizer, edit-distance spell-fix, tagger, recursive-descent parser
 - `js/sim.js` — grid world, path-finding, reference resolution, action interpreter, answers
-- `js/levels.js` — the 11 missions + sandbox
+- `js/levels.js` — the 13 missions + sandbox (the last two add an energy budget: 100 kWh tank, actions cost 1–30 kWh, batteries recharge)
 - `js/render.js` — three.js view · `js/main.js` — UI
 - `vendor/` — three.js r170 (MIT)
 
@@ -38,7 +38,13 @@ Solves every mission through the language engine and checks ~25 extra sentences.
 node tools/build-crazygames.mjs
 ```
 
-Writes `dist/crazygames/` and `dist/bolt-crazygames.zip` (upload this). The build only adds the
+Writes `dist/crazygames/` and `dist/robotmatch-crazygames.zip` (upload this). The build only adds the
 CrazyGames SDK v3 script tag; `js/platform.js` then reports loading/gameplay events, saves progress
 through the portal, and requests a mid-game ad between missions (from mission 3 on).
 On any other host the wrapper is a no-op.
+
+### Releases
+
+`.github/workflows/build.yml` runs the tests on every push and pull request. When a GitHub
+release is published it also builds `robotmatch-crazygames.zip` and attaches it to that release,
+so the package can be downloaded from the release page.

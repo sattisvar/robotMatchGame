@@ -17,6 +17,8 @@ const SOLUTIONS = {
   all: [['put all the red balls in the bin'], ['put every ball except the blue ones in the bin']],
   if: [['if the lamp is on, go to the red pad, otherwise go to the blue pad'], ['go to the blue pad unless the lamp is on', 'if the lamp is lit then go to the red pad']],
   learn: [['tidy means put all the balls in the bin', 'tidy'], ['when I say cleanup, put every ball in the bin', 'please cleanup']],
+  charge: [['charge then go to the green pad'], ['if your energy is below 30, recharge', 'go to the green pad'], ['use the battery', 'go to the green pad']],
+  haul: [['whenever your energy is below 35, charge', 'put all the balls in the bin'], ['charge', 'put two balls in the bin', 'charge yourself with the full battery', 'put all the balls in the bin']],
   paint: [['piant all the craets blue'], ['paint the nearest crate blue', 'paint the other ones blue']],
 };
 async function play(level, cmds, verbose) {
@@ -56,9 +58,9 @@ const checks = [
   [['put the yellow crate next to the lamp'], (w) => Math.abs(w.byKey('c').x - w.byKey('l').x) + Math.abs(w.byKey('c').y - w.byKey('l').y) === 1],
   [["don't paint the bin red"], (w) => w.byKey('n').color === null],
   [['paint all the balls that are not blue green'], (w) => w.ents.filter((e) => e.type === 'ball' && e.color === 'green').length === 2],
-  [['pick up the battery', 'go home', 'drop it', 'again'], (w, b, log) => /not holding/.test(log.at(-1))],
-  [['party means dance twice and say woohoo', 'party'], (w, b, log) => log.some((l) => l.includes('[speech] woohoo'))],
-  [['what is in the bin?', 'open the door then put the battery in the bin', 'what is in the bin?'], (w, b, log) => log.at(-1).includes('battery')],
+  [['pick up the nearest battery', 'go home', 'drop it', 'again'], (w, b, log) => /not holding/.test(log.at(-1))],
+  [['party means dance and say woohoo', 'party'], (w, b, log) => log.some((l) => l.includes('[speech] woohoo'))],
+  [['what is in the bin?', 'open the door then put the farthest battery in the bin', 'what is in the bin?'], (w, b, log) => log.at(-1).includes('battery')],
   [['if there is a ball next to the bin, paint it purple'], (w) => true],
   [['open the door', 'grab the red crate, then put it left of the plant'], (w) => w.byKey('k').x === w.byKey('t').x - 1 && w.byKey('k').y === w.byKey('t').y],
   [['fetch the yellow crate and drop it'], (w) => !w.robot.holding],
@@ -70,6 +72,19 @@ const checks = [
 for (const [cmds, fn] of checks) {
   const { w, b, log } = await play(sb, cmds);
   if (!fn(w, b, log)) { fails++; console.log('FAIL sandbox', JSON.stringify(cmds), '\n' + log.join('\n')); }
+}
+// energy: running dry shuts the robot down; costs are charged
+{
+  const lv = LEVELS.find((l) => l.id === 'charge');
+  const { w, b, log } = await play(lv, ['go to the green pad', 'charge']);
+  ok(b.dead && w.robot.energy === 0 && !lv.goal(w, b.stats), 'robot should die without charging: ' + log.join(' / '));
+  const r2 = await play(lv, ['how much energy do you have?', 'charge', 'energy level', 'paint the pad red']);
+  ok(r2.log.some((l) => l.includes('5 of 100')), 'energy answer: ' + r2.log.join(' / '));
+  ok(r2.w.robot.energy < 100 && r2.w.byKey('q').empty, 'battery emptied');
+  const r3 = await play(LEVELS.find((l) => l.id === 'haul'), ['put all the balls in the bin']);
+  ok(r3.b.dead, 'long haul without rule should deplete');
+  const r4 = await play(LEVELS.at(-1), ['dance', 'dance', 'dance', 'dance']);
+  ok(r4.w.robot.energy === 10 && /Not enough energy/.test(r4.log.at(-1)), 'unaffordable action refused: ' + r4.log.at(-1));
 }
 // missing-module feedback
 {

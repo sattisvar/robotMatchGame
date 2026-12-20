@@ -2,7 +2,7 @@
 import * as THREE from '../vendor/three.module.min.js';
 
 const HEX = { red: 0xe5484d, blue: 0x3b82f6, green: 0x30a46c, yellow: 0xf5c518, purple: 0x8e4ec6, orange: 0xf76b15, white: 0xf2f2f2, black: 0x26262b, pink: 0xf472b6, gray: 0x8b8d98 };
-const CHIP_HEX = { sequencer: 0x3b82f6, coref: 0xf472b6, spatial: 0x30a46c, quant: 0xf5c518, logic: 0x8e4ec6, memory: 0xf76b15, fuzzy: 0x2dd4bf };
+const CHIP_HEX = { sequencer: 0x3b82f6, coref: 0xf472b6, spatial: 0x30a46c, quant: 0xf5c518, logic: 0x8e4ec6, memory: 0xf76b15, fuzzy: 0x2dd4bf, gauge: 0xa3e635 };
 const mat = (color, o = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.6, metalness: 0.1, ...o });
 const mesh = (geo, m, x = 0, y = 0, z = 0) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); o.castShadow = true; o.receiveShadow = true; return o; };
 const box = (w, h, d, m, x, y, z) => mesh(new THREE.BoxGeometry(w, h, d), m, x, y, z);
@@ -47,7 +47,7 @@ export class View {
   pos(x, y) { return new THREE.Vector3(x - this.world.w / 2 + 0.5, 0, y - this.world.h / 2 + 0.5); }
 
   load(world) {
-    this.world = world;
+    this.world = world; this.dead = false;
     this.root.clear();
     this.ents = new Map();
     const w = world.w, h = world.h;
@@ -67,7 +67,7 @@ export class View {
     this.robot.position.copy(this.pos(world.robot.x, world.robot.y));
     this.robot.rotation.y = -world.robot.dir * Math.PI / 2;
     this.root.add(this.robot);
-    this.orbit.dist = Math.max(w * 1.15, h * 1.75) + 2;
+    this.orbit.dist = Math.max(w * 1.2, h * 1.95) + 2;
     this.orbit.az = 0;
     this.syncParts(true);
   }
@@ -166,6 +166,7 @@ export class View {
     else if (f.name === 'ask') { if (f.t < 0.8) body.rotation.z = Math.sin(f.t * 8) * 0.12; else { f.name = null; body.rotation.z = 0; } }
     body.position.y += (by - body.position.y) * Math.min(1, k * 2);
     body.position.x = shake;
+    body.rotation.x += ((this.dead ? 0.35 : 0) - body.rotation.x) * k;
     for (const e of w.ents) {
       const g = this.ents.get(e.id);
       let tp = this.pos(e.x, e.y), ts = 1;
@@ -174,6 +175,7 @@ export class View {
       g.position.lerp(tp, e.held ? Math.min(1, k * 2.5) : k);
       g.scale.setScalar(g.scale.x + (ts - g.scale.x) * k);
       if (e.type !== 'battery' && e.type !== 'bin' && e.type !== 'door' && e.type !== 'lamp' && e.type !== 'plant') g.userData.cm.color.lerp(new THREE.Color(HEX[e.color] ?? 0x9aa0b4), k);
+      if (e.type === 'battery') g.userData.cm.color.lerp(new THREE.Color(e.empty ? 0x5b6072 : 0x1f9d55), k);
       if (e.type === 'bin' && e.color) g.userData.cm.color.lerp(new THREE.Color(HEX[e.color]), k);
       if (e.type === 'pad') g.userData.cm.emissive.copy(g.userData.cm.color);
       if (e.type === 'door') { const p = g.userData.panel; p.position.y += ((e.open ? -0.46 : 0.5) - p.position.y) * k; }

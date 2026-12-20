@@ -36,6 +36,7 @@ add('name call', 'VERB', 'name');
 add('forget', 'VERB', 'forget');
 add('help', 'VERB', 'help');
 add('repeat', 'VERB', 'repeat');
+add('charge recharge refuel', 'VERB', 'charge');
 // --- nouns
 add('crate box cube', 'NOUN', 'crate');
 add('ball sphere orb', 'NOUN', 'ball');
@@ -50,6 +51,13 @@ add('thing object item stuff', 'NOUN', 'any');
 add('everything anything', 'NOUN', 'any', { all: true });
 add('home base start', 'NOUN', 'home');
 add('step tile square space meter block pace', 'UNIT', 'step');
+add('kwh percent', 'UNIT', 'kwh');
+add('energy power', 'ENERGY');
+add('low', 'LOW');
+add('below under', 'CMP', '<');
+add('above over', 'CMP', '>');
+add('with', 'PREP', 'with');
+add('whenever', 'LOGIC', 'whenever');
 add('degree', 'UNIT', 'degree');
 // --- adjectives
 for (const c of COLORS) add(c, 'ADJ', { k: 'color', v: c });
@@ -60,8 +68,8 @@ add('open', 'ADJ', { k: 'state', v: 'open' });
 add('closed shut locked', 'ADJ', { k: 'state', v: 'closed' });
 add('lit', 'ADJ', { k: 'state', v: 'on' });
 add('dark unlit', 'ADJ', { k: 'state', v: 'off' });
-add('empty', 'ADJ', { k: 'state', v: 'empty' });
-add('full', 'ADJ', { k: 'state', v: 'full' });
+add('empty flat dead', 'ADJ', { k: 'state', v: 'empty' });
+add('full charged fresh', 'ADJ', { k: 'state', v: 'full' });
 add('nearest closest nearby', 'SUPER', 'nearest');
 add('farthest furthest', 'SUPER', 'farthest');
 add('other another', 'OTHER', 'other');
@@ -134,7 +142,9 @@ const PHRASES = [
   ['south of', 'PREP', 'south_of'], ['east of', 'PREP', 'east_of'], ['west of', 'PREP', 'west_of'],
   ['except for', 'PREP', 'except'], ['other than', 'PREP', 'except'], ['apart from', 'PREP', 'except'],
   ['and then', 'SEP', 'then'], ['after that', 'SEP', 'then'], ['or else', 'LOGIC', 'else'],
-  ['how many', 'WH', 'count'], ['what color', 'WH', 'color'], ['what colour', 'WH', 'color'], ['which color', 'WH', 'color'],
+  ['how many', 'WH', 'count'], ['how much energy', 'WH', 'energy'], ['how much power', 'WH', 'energy'], ['energy level', 'WH', 'energy'], ['battery level', 'WH', 'energy'], ['what is your energy', 'WH', 'energy'],
+  ['less than', 'CMP', '<'], ['lower than', 'CMP', '<'], ['more than', 'CMP', '>'], ['greater than', 'CMP', '>'], ['higher than', 'CMP', '>'], ['at least', 'CMP', '>='], ['at most', 'CMP', '<='],
+  ['low on energy', 'LOW', 'low'], ['low on power', 'LOW', 'low'], ['running low', 'LOW', 'low'], ['what color', 'WH', 'color'], ['what colour', 'WH', 'color'], ['which color', 'WH', 'color'],
   ['what do you see', 'WH', 'see'], ['what can you see', 'WH', 'see'], ['look around', 'WH', 'see'],
   ['what are you holding', 'WH', 'holding'], ['what are you carrying', 'WH', 'holding'], ['what do you have', 'WH', 'holding'],
   ['who are you', 'WH', 'who'], ['what are you', 'WH', 'who'], ['what is your name', 'WH', 'who'],
@@ -310,6 +320,16 @@ class Parser {
       const then = this.body(false);
       return { act: 'if', cond, then, else: this.elseBranch() };
     }
+    if (this.is('LOGIC', 'whenever')) {
+      const s = this.p;
+      this.eat('LOGIC');
+      this.need('logic', 'a standing rule (“whenever”)');
+      const cond = this.cond();
+      while (this.is('SEP', ',') || this.is('SEP', 'then')) this.p++;
+      const e = this.p;
+      const body = this.body(false);
+      return { act: 'rule', cond, body, text: this.textOf(e, this.p), full: this.textOf(s, this.p) };
+    }
     if (this.is('VERB', 'repeat')) {
       this.eat('VERB', 'repeat');
       this.need('logic', 'a loop (“repeat”)');
@@ -345,10 +365,33 @@ class Parser {
     if (this.is('NUM') && this.is('TIMES', undefined, 1)) { const n = this.eat('NUM').sem; this.eat('TIMES'); return n; }
     return null;
   }
+  // "your energy is below 30", "you are low on energy"
+  energyCond() {
+    const save = this.p;
+    let c = null;
+    this.eat('DET');
+    if (this.eat('ENERGY')) {
+      this.eat('AUX');
+      const neg = !!this.eat('NEG');
+      if (this.eat('LOW')) c = { kind: 'energy', op: '<', n: 30, neg };
+      else if (this.is('CMP')) {
+        const op = this.eat('CMP').sem;
+        if (!this.is('NUM')) this.fail(`I expected a number after the comparison, but found ${this.here()}.`);
+        c = { kind: 'energy', op, n: this.eat('NUM').sem, neg };
+        this.eat('UNIT');
+      } else this.fail(`I expected something like “below 30” after the energy, but found ${this.here()}.`);
+    } else {
+      this.p = save;
+      if (this.is('PRON', 'you') && this.is('AUX', 'is', 1) && this.is('LOW', undefined, 2)) { this.p += 3; if (this.is('PREP', 'on') && this.is('ENERGY', undefined, 1)) this.p += 2; c = { kind: 'energy', op: '<', n: 30 }; }
+    }
+    if (c) this.need('gauge', 'a question about my own energy');
+    return c;
+  }
   cond() {
     const start = this.p;
     let c;
-    if (this.is('COND')) {
+    if ((c = this.energyCond())) { /* numeric self-monitoring */ }
+    else if (this.is('COND')) {
       const k = this.eat('COND').sem;
       const np = this.np();
       if (!np) this.fail(`After “if ${this.textOf(start, this.p)}” I expected a thing, but found ${this.here()}.`);
@@ -428,6 +471,7 @@ class Parser {
     let node;
     if (q === 'where') { this.eat('AUX'); node = { act: 'query', q: 'where', np: wantNP('Where is what?') }; }
     else if (q === 'count') { node = { act: 'query', q: 'count', np: wantNP('How many of what?') }; this.eat('AUX'); tail(); if (this.is('PREP')) { const save = this.p; const prep = this.eat('PREP').sem; const rn = REL_PREPS.has(prep) && this.np(); if (rn) { node.np.rel = { prep, np: rn }; this.need('spatial', 'a spatial relation'); } else this.p = save; } }
+    else if (q === 'energy') { this.need('gauge', 'a question about my own energy'); while (this.eat('AUX') || this.eat('COND') || this.eat('WH', 'holdq') || this.eat('LOW') || (this.is('PRON', 'you') && ++this.p) || this.eat('VERB') || this.eat('PART')); node = { act: 'query', q: 'energy' }; }
     else if (q === 'color') { this.eat('AUX'); node = { act: 'query', q: 'color', np: wantNP('What color is what?') }; }
     else if (q === 'seeq') node = { act: 'query', q: 'exists', np: wantNP('Is there a what?') };
     else if (q === 'holdq') node = { act: 'query', q: 'holdq', np: wantNP('Am I holding what?') };
@@ -562,6 +606,12 @@ class Parser {
         const words = this.t.slice(s, this.p);
         for (const t of words) { if (typeof t.fixedFrom === 'string') t.text = t.fixedFrom; delete t.fixedFrom; t.tag = 'QUOTE'; }
         return { act: 'say', text: words.map((t) => t.text).join(' ') || '…' };
+      }
+      case 'charge': {
+        if (this.is('PRON', 'you')) this.p++;
+        this.eat('PART');
+        if (this.is('PREP') && this.canStartNP(1)) this.eat('PREP');
+        return { act: 'charge', np: this.np() };
       }
       case 'dance': this.eat('DIR', 'around'); return { act: 'dance' };
       case 'wait': while (this.eat('PRON', 'there') || this.eat('PRON', 'here')); return { act: 'wait' };
@@ -790,6 +840,7 @@ export function outline(actions, ind = 0) {
   for (const a of actions) {
     switch (a.act) {
       case 'if': lines.push(`${pad}IF ${a.cond.neg ? 'NOT ' : ''}(${a.cond.text})`, ...outline(a.then, ind + 1)); if (a.else) lines.push(`${pad}ELSE`, ...outline(a.else, ind + 1)); break;
+      case 'rule': lines.push(`${pad}WHENEVER (${a.cond.text})  ← standing rule`, ...outline(a.body, ind + 1)); break;
       case 'repeat': lines.push(`${pad}REPEAT ×${a.n}`, ...outline(a.body, ind + 1)); break;
       case 'macro': lines.push(`${pad}MACRO “${a.name}”`, ...outline(a.body, ind + 1)); break;
       case 'negated': lines.push(`${pad}NOT`, ...outline([a.inner], ind + 1)); break;

@@ -1,4 +1,4 @@
-import { World, Brain, PARTS } from './sim.js';
+import { World, Brain, PARTS, COST, MAX_ENERGY } from './sim.js';
 import { LEVELS } from './levels.js';
 import { outline } from './nlp.js';
 import { View } from './render.js';
@@ -12,7 +12,7 @@ let save = { stars: {}, done: 0 };
 const persist = () => platform.store('bolt-save', JSON.stringify(save));
 
 const view = new View($('view'));
-let level, li = 0, world, brain, busy = false, won = false, speed = 1, bubbleTimer, playing = false;
+let level, li = 0, world, brain, busy = false, won = false, speed = 1, bubbleTimer, playing = false, warned = false;
 const setPlaying = (on) => { if (on !== playing) { playing = on; if (on) platform.gameplayStart(); else platform.gameplayStop(); } };
 const history = []; let hpos = 0;
 
@@ -41,6 +41,7 @@ function load(i) {
     trace: (t) => traces.push(t),
     tick: (ms) => new Promise((r) => setTimeout(r, ms)),
     event: (n) => view.event(n),
+    energy: (e) => { renderGoal(); if (e > 0 && e < 20 && !warned) { warned = true; log('🪫 Energy is getting low — find a battery and charge!', 'sys'); } if (e >= 20) warned = false; },
     parsed: (p) => { lastParse = p; traces = []; renderBrain(); },
     beforeRun: () => { if (brain.stats.commands === 1 && level.onFirstCommand) { level.onFirstCommand(world); log('⚡ The lamp flickers…', 'sys'); } },
   });
@@ -56,7 +57,8 @@ function load(i) {
 }
 function renderGoal() {
   const stars = save.stars[level.id];
-  $('goal').innerHTML = `<span class="pill">🎯 <b>${esc(level.goalText)}</b></span>` + (level.sandbox ? '' : `<span class="pill">Instructions: <b>${brain.stats.commands}</b> · par ${level.par}</span>`) + (stars ? `<span class="pill">${'★'.repeat(stars)}</span>` : '');
+  $('goal').innerHTML = `<span class="pill">🎯 <b>${esc(level.goalText)}</b></span>` + (level.sandbox ? '' : `<span class="pill">Instructions: <b>${brain.stats.commands}</b> · par ${level.par}</span>`) + (stars ? `<span class="pill">${'★'.repeat(stars)}</span>` : '')
+    + (world.robot.energy == null ? '' : `<span class="pill energy${world.robot.energy < 20 ? ' low' : ''}">⚡ <b>${world.robot.energy}</b> / ${MAX_ENERGY} kWh <i><u style="width:${world.robot.energy}%"></u></i></span>`);
 }
 function renderInstall() {
   const todo = level.part.filter((p) => !world.parts.has(p));
@@ -75,7 +77,7 @@ function renderShop() {
   $('shop').innerHTML = `<div class="stage-h">Bolt's parts — switch one off to see what breaks</div>` + Object.entries(PARTS).map(([k, p]) => {
     const st = !avail.includes(k) ? 'locked' : world.parts.has(k) ? 'on' : 'off';
     return `<div class="part ${st}"><span class="ic">${p.icon}</span><div><b>${p.name} <span>· ${p.kind === 'chip' ? 'language chip' : 'body part'}</span></b><span>${esc(p.desc)}</span></div>${st === 'locked' ? '<span>🔒</span>' : `<button data-p="${k}">${st === 'on' ? '● On' : 'Install'}</button>`}</div>`;
-  }).join('');
+  }).join('') + (world.robot.energy == null ? '' : `<div class="stage-h">Energy price list (kWh) — tank holds ${MAX_ENERGY}</div><div class="costs">step ${COST.step} · step carrying a crate ${COST.heavyStep} · turn ${COST.turn} · lift ${COST.pick} (crate ${COST.pickCrate}) · put down ${COST.drop} · speak ${COST.speak} · press ${COST.press} · lamp ${COST.lamp} · paint ${COST.paint} · dance ${COST.dance}</div>`);
 }
 let lastParse = null, traces = [];
 function renderBrain() {
@@ -97,10 +99,13 @@ async function submit(text) {
   history.push(text); hpos = history.length;
   log(text, 'you');
   setPlaying(true);
+  const e0 = world.robot.energy;
   try { await brain.command(text); } catch (e) { console.error(e); log('Internal robot fault: ' + e.message, 'error'); }
+  if (e0 != null && world.robot.energy !== e0) traces.push(`Energy: ${e0} → ${world.robot.energy} kWh`);
   renderBrain(); renderGoal();
   busy = false; $('form').classList.remove('busy');
   if (!won && !level.sandbox && level.goal(world, brain.stats)) win();
+  else if (brain.dead) shutdown();
 }
 function win() {
   won = true;
@@ -121,6 +126,11 @@ async function nextMission() {
   // natural break between missions: the portal may show an ad here (never before the first two missions)
   if (platform.active && li >= 2) { busy = true; await platform.adBreak(); busy = false; }
   load(li + 1);
+}
+function shutdown() {
+  view.dead = true; setPlaying(false);
+  $('win').innerHTML = `<div class="card"><h2>🪫 Out of energy</h2><p>Bolt ran its battery down to zero and shut off. Plan a charge before the tank is empty — a step costs ${COST.step} kWh, lifting ${COST.pick}–${COST.pickCrate}, painting ${COST.paint}.</p><button class="primary" id="again">↺ Try again</button></div>`;
+  $('win').hidden = false;
 }
 function showLevels() {
   $('levels').innerHTML = `<div class="card"><h2>Missions</h2><div class="lvlgrid">${LEVELS.map((l, i) => `<button data-i="${i}" ${i > save.done ? 'disabled' : ''}>${l.sandbox ? '∞' : i + 1}. ${esc(l.title)}<small>${l.sandbox ? (i > save.done ? '🔒' : 'free play') : save.stars[l.id] ? '★'.repeat(save.stars[l.id]) : i > save.done ? '🔒' : '—'}</small></button>`).join('')}</div><button class="primary" id="closelv">Close</button></div>`;

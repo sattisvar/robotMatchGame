@@ -1,0 +1,41 @@
+name: Build
+
+# Tests on every push and pull request; on every published release the CrazyGames
+# package is built and attached to the release as robotmatch-crazygames.zip.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # needed to attach the zip to a release
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Test the language engine
+        run: node test/test.mjs
+      - name: Build CrazyGames package
+        run: node tools/build-crazygames.mjs
+      - name: Keep the zip as a workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: robotmatch-crazygames
+          path: dist/robotmatch-crazygames.zip
+          if-no-files-found: error
+      - name: Attach the zip to the release
+        if: github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: gh release upload "$TAG" dist/robotmatch-crazygames.zip --clobber
