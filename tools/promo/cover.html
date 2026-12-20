@@ -4,7 +4,8 @@
   html, body { margin: 0; height: 100%; overflow: hidden; font-family: system-ui, "Segoe UI", Roboto, sans-serif; }
   body { background: radial-gradient(circle at 50% 38%, #4453a8 0%, #232a5c 45%, #0f1230 100%); }
   canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
-  #title { position: absolute; left: 0; right: 0; bottom: 5%; text-align: center; color: #fff; }
+  [hidden] { display: none !important; }
+  #title { position: absolute; left: 0; right: 0; bottom: 7%; text-align: center; color: #fff; }
   #title b { display: block; font-weight: 900; letter-spacing: -0.02em; line-height: 1; text-shadow: 0 0.06em 0 #c2410c, 0 0.12em 0.3em #000a; }
   #title b i { font-style: normal; color: #ff8a3d; }
   #title span { display: inline-block; margin-top: 0.7em; font-weight: 700; background: #0b0e24cc; border: 0.12em solid #ff8a3d; border-radius: 99em; padding: 0.35em 1.1em; }
@@ -14,9 +15,9 @@
 </style></head>
 <body>
 <canvas id="c"></canvas>
-<div class="cmd" id="cmd">&gt; put all the red balls in the bin</div>
-<div class="bubble" id="bub">On it! 🤖</div>
-<div id="title"><b>Robot<i>Match</i></b><span>Build it · Teach it · Talk to it</span></div>
+<!-- CrazyGames rule: no text on a cover except the game title -->
+<div class="cmd" id="cmd" hidden></div><div class="bubble" id="bub" hidden></div>
+<div id="title"><b>Robot<i>Match</i></b><span hidden></span></div>
 <script type="module">
 import { World } from '/js/sim.js';
 import { PARTS } from '/js/sim.js';
