@@ -171,7 +171,7 @@ export const LEVELS = [
     hints: ['tell Screw that tidy means put all the balls in the bin', 'Screw, tidy', 'tidy', 'tell Screw to forget tidy'],
     map: ['....#......', '.R..#.o...o', '....#...n..', '....#S...o.'], dir: 1,
     legend: { o: ball('red'), n: BIN, S: bot('Screw', 0x4dabf7, [...BASE, 'arm', 'quant', 'memory'], 0) },
-    goal: (w) => w.ents.filter((e) => e.type === 'ball').every((e) => e.inBin) && w.bot('Screw').brain.stats.macroUsed,
+    goal: (w) => w.ents.filter((e) => e.type === 'ball').every((e) => e.inBin) && w.byKey('S').brain.stats.macroUsed,
   },
   {
     id: 'sandbox', title: 'Sandbox', part: [], par: 0, sandbox: true, energy: 100,
