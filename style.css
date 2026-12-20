@@ -73,3 +73,29 @@ aside { flex: 1; min-width: 330px; max-width: 480px; display: flex; flex-directi
   .logo span { display: none; } #levelbtn { min-width: 0; } .tab { height: 26%; min-height: 96px; } header { padding: 6px 8px; gap: 6px; }
   #mission p { font-size: 12.5px; }
 }
+/* phones held sideways: room on the left, a compact console on the right */
+@media (orientation: landscape) and (max-height: 520px) {
+  header { padding: 3px 8px; gap: 6px; flex-wrap: nowrap; }
+  header button { padding: 3px 9px; font-size: 13px; }
+  .logo { font-size: 15px; } .logo span { display: none; } #levelbtn { min-width: 0; }
+  main { flex-direction: row; }
+  #stage { flex: 1.1; height: auto; }
+  aside { flex: 1; min-width: 0; max-width: 50%; border-left: 1px solid var(--line); border-top: 0; }
+  #goal { top: 6px; left: 6px; right: 6px; gap: 5px; font-size: 12px; } #goal .pill { padding: 2px 9px; }
+  #mission { padding: 5px 10px 4px; } #mission h3 { font-size: 13.5px; margin: 0; }
+  #mission p { font-size: 12px; line-height: 1.35; max-height: 2.7em; overflow-y: auto; }
+  #log { padding: 5px 10px; gap: 4px; min-height: 36px; } .msg { font-size: 12.5px; padding: 3px 8px; }
+  #form { padding: 4px 10px; } #input { padding: 6px 10px; }
+  #hints { padding: 0 10px 4px; flex-wrap: nowrap; overflow-x: auto; max-height: none; } #hints button { white-space: nowrap; flex: none; }
+  .tabs button { padding: 4px; font-size: 13px; }
+  .tab { height: 24%; min-height: 70px; padding: 6px 10px; font-size: 12px; }
+  .card { padding: 12px 18px; } .card h2 { font-size: 18px; margin: 0 0 2px; } .stars { font-size: 26px; } .card p { margin: 6px 0; font-size: 13px; }
+  .card .primary { margin-top: 6px; padding: 7px 16px; } #nameinput { margin: 8px 0 2px; font-size: 17px; padding: 7px 10px; }
+  #install { bottom: 8px; } #install button { padding: 7px 12px; font-size: 13px; }
+  #bubble { font-size: 12.5px; padding: 5px 9px; max-width: 80%; }
+}
+/* on-screen keyboard open (very little height left): keep only the conversation and the input */
+@media (max-height: 300px) {
+  header, #mission, #hints, .tabs, .tab { display: none; }
+  #log { min-height: 0; }
+}

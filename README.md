@@ -38,7 +38,8 @@ Solves every mission through the language engine and checks ~25 extra sentences.
 node tools/build-crazygames.mjs
 ```
 
-Writes `dist/crazygames/` and `dist/robotmatch-crazygames.zip` (upload this). The build only adds the
+Writes `dist/crazygames/` and `dist/robotmatch-crazygames.zip`. CrazyGames does not accept archives:
+unzip it and drag **all nine files** into the upload zone (the build is flat, with no sub-folders). The build only adds the
 CrazyGames SDK v3 script tag; `js/platform.js` then reports loading/gameplay events, saves progress
 through the portal, and requests a mid-game ad between missions (from mission 3 on).
 On any other host the wrapper is a no-op.
