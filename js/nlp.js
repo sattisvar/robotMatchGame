@@ -114,7 +114,10 @@ add('there', 'PRON', 'there');
 add('here', 'PRON', 'here');
 add('one', 'PRON', 'one');
 add('you yourself', 'PRON', 'you');
-add('if when', 'LOGIC', 'if');
+add('if', 'LOGIC', 'if');
+add('when', 'LOGIC', 'when');
+add('until till', 'LOGIC', 'until');
+add('while', 'LOGIC', 'while');
 add('unless', 'LOGIC', 'unless');
 add('otherwise else', 'LOGIC', 'else');
 add('time', 'TIMES');
@@ -144,6 +147,7 @@ const PHRASES = [
   ['to the right of', 'PREP', 'right_of'], ['right of', 'PREP', 'right_of'], ['north of', 'PREP', 'north_of'],
   ['south of', 'PREP', 'south_of'], ['east of', 'PREP', 'east_of'], ['west of', 'PREP', 'west_of'],
   ['except for', 'PREP', 'except'], ['other than', 'PREP', 'except'], ['apart from', 'PREP', 'except'],
+  ['as soon as', 'LOGIC', 'when'], ['you are blocked', 'STATE', 'blocked'], ['you are stuck', 'STATE', 'blocked'], ['you hit a wall', 'STATE', 'blocked'], ['you hit something', 'STATE', 'blocked'], ['you reach a wall', 'STATE', 'blocked'], ['the way is blocked', 'STATE', 'blocked'],
   ['and then', 'SEP', 'then'], ['after that', 'SEP', 'then'], ['or else', 'LOGIC', 'else'],
   ['how many', 'WH', 'count'], ['how much energy', 'WH', 'energy'], ['how much power', 'WH', 'energy'], ['energy level', 'WH', 'energy'], ['battery level', 'WH', 'energy'], ['what is your energy', 'WH', 'energy'],
   ['less than', 'CMP', '<'], ['lower than', 'CMP', '<'], ['more than', 'CMP', '>'], ['greater than', 'CMP', '>'], ['higher than', 'CMP', '>'], ['at least', 'CMP', '>='], ['at most', 'CMP', '<='],
@@ -335,15 +339,25 @@ class Parser {
       const then = this.body(false);
       return { act: 'if', cond, then, else: this.elseBranch() };
     }
-    if (this.is('LOGIC', 'whenever')) {
+    // "whenever …" stays on for good; "when / as soon as …" waits for the moment and fires once
+    if (this.is('LOGIC', 'whenever') || this.is('LOGIC', 'when')) {
       const s = this.p;
-      this.eat('LOGIC');
-      this.need('logic', 'a standing rule (“whenever”)');
+      const once = this.eat('LOGIC').sem === 'when';
+      this.need('logic', once ? 'a rule for later (“when”)' : 'a standing rule (“whenever”)');
       const cond = this.cond();
       while (this.is('SEP', ',') || this.is('SEP', 'then')) this.p++;
       const e = this.p;
       const body = this.body(false);
-      return { act: 'rule', cond, body, text: this.textOf(e, this.p), full: this.textOf(s, this.p) };
+      return { act: 'rule', once, cond, body, text: this.textOf(e, this.p), full: this.textOf(s, this.p) };
+    }
+    // "until …, do X" / "while …, do X": keep doing it and re-check each time
+    if (this.is('LOGIC', 'until') || this.is('LOGIC', 'while')) {
+      const neg = this.eat('LOGIC').sem === 'while';
+      this.need('logic', 'a loop with a stop condition (“until”)');
+      const cond = this.cond();
+      if (neg) cond.neg = !cond.neg;
+      while (this.is('SEP', ',') || this.is('SEP', 'then')) this.p++;
+      return { act: 'until', cond, body: this.body(false) };
     }
     if (this.is('VERB', 'repeat')) {
       this.eat('VERB', 'repeat');
@@ -362,6 +376,7 @@ class Parser {
       while (this.is('SEP', ',')) this.p++;
       return { act: 'repeat', n, body: this.body(true) };
     }
+    const s0 = this.p;
     let node = this.clause();
     const n = this.times();
     if (n != null) { this.need('logic', 'a loop (“… times”)'); node = { act: 'repeat', n, body: [node] }; }
@@ -372,6 +387,18 @@ class Parser {
       const cond = this.cond();
       if (neg) cond.neg = !cond.neg;
       node = { act: 'if', cond, then: [node], else: null };
+    } else if (this.is('LOGIC', 'until') || this.is('LOGIC', 'while')) {
+      const neg = this.eat('LOGIC').sem === 'while';
+      this.need('logic', 'a loop with a stop condition (“until”)');
+      const cond = this.cond();
+      if (neg) cond.neg = !cond.neg;
+      node = { act: 'until', cond, body: [node] };
+    } else if (this.is('LOGIC', 'when') || this.is('LOGIC', 'whenever')) {
+      const once = this.eat('LOGIC').sem === 'when';
+      this.need('logic', once ? 'a rule for later (“when”)' : 'a standing rule (“whenever”)');
+      const e = this.p;
+      const cond = this.cond();
+      node = { act: 'rule', once, cond, body: [node], text: this.textOf(s0, e - 1), full: this.textOf(s0, this.p) };
     }
     return node;
   }
@@ -406,6 +433,16 @@ class Parser {
     const start = this.p;
     let c;
     if ((c = this.energyCond())) { /* numeric self-monitoring */ }
+    else if (this.is('STATE')) c = { kind: this.eat('STATE').sem };
+    else if (this.is('PRON', 'you') && this.is('AUX', 'is', 1) && (this.is('PREP', undefined, 2) || (this.is('NEG', undefined, 2) && this.is('PREP', undefined, 3)))) {
+      this.p += 2;
+      const neg = !!this.eat('NEG');
+      const prep = this.eat('PREP').sem;
+      if (!REL_PREPS.has(prep)) this.fail(`I can't test “${prep.replace('_', ' ')}” about myself — try “on”, “next to” or “near”.`);
+      const np = this.np();
+      if (!np) this.fail(`I expected a thing after “${prep.replace('_', ' ')}”, but found ${this.here()}.`);
+      c = { kind: 'self', rel: { prep, np }, neg };
+    }
     else if (this.is('COND')) {
       const k = this.eat('COND').sem;
       const np = this.np();
@@ -440,6 +477,14 @@ class Parser {
     if (this.eat('AGAIN')) { this.need('memory', 'repeating the last command'); return { act: 'again' }; }
     if (this.end || this.is('SEP')) this.fail('That instruction seems to be empty.');
     const start = this.p;
+    if (this.is('NEG') && this.t[this.p].text === 'never') {
+      this.p++; this.need('logic', 'a prohibition (“never”)');
+      const s = this.p;
+      this.lenient = true;
+      let inner;
+      try { inner = this.clause(); } finally { this.lenient = false; }
+      return { act: 'forbid', inner, text: this.textOf(s, this.p) };
+    }
     if (this.is('AUX', 'do') && this.is('NEG', undefined, 1)) {
       this.p += 2; this.need('logic', 'negation (“don’t”)');
       const inner = this.clause();
@@ -639,6 +684,7 @@ class Parser {
       case 'paint': {
         const np = obj(`${word} what?`, { noRel: false });
         this.eat('PREP'); this.eat('PART');
+        if (this.lenient && (this.end || this.is('SEP'))) return { act: 'paint', np, color: null };
         if (!this.is('ADJ') || this.cand('ADJ').sem.k !== 'color') this.fail(`${word} it which color? Try “paint the crate blue”. (I found ${this.here()}.)`);
         const color = this.eat('ADJ').sem.v;
         frame((n) => ({ act: 'paint', np: n, color }));
@@ -887,7 +933,9 @@ export function outline(actions, ind = 0) {
     switch (a.act) {
       case 'if': lines.push(`${pad}IF ${a.cond.neg ? 'NOT ' : ''}(${a.cond.text})`, ...outline(a.then, ind + 1)); if (a.else) lines.push(`${pad}ELSE`, ...outline(a.else, ind + 1)); break;
       case 'tell': lines.push(`${pad}RADIO → ${a.bot}: “${a.text}”`); break;
-      case 'rule': lines.push(`${pad}WHENEVER (${a.cond.text})  ← standing rule`, ...outline(a.body, ind + 1)); break;
+      case 'rule': lines.push(a.once ? `${pad}WHEN (${a.cond.text})  ← waits, fires once` : `${pad}WHENEVER (${a.cond.text})  ← standing rule`, ...outline(a.body, ind + 1)); break;
+      case 'until': lines.push(`${pad}LOOP UNTIL ${a.cond.neg ? 'NOT ' : ''}(${a.cond.text})`, ...outline(a.body, ind + 1)); break;
+      case 'forbid': lines.push(`${pad}NEVER  ← standing prohibition`, ...outline([a.inner], ind + 1)); break;
       case 'repeat': lines.push(`${pad}REPEAT ×${a.n}`, ...outline(a.body, ind + 1)); break;
       case 'macro': lines.push(`${pad}MACRO “${a.name}”`, ...outline(a.body, ind + 1)); break;
       case 'negated': lines.push(`${pad}NOT`, ...outline([a.inner], ind + 1)); break;
