@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8">
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; font-family: system-ui, "Segoe UI", Roboto, sans-serif; }
+  body { background: radial-gradient(circle at 50% 38%, #4453a8 0%, #232a5c 45%, #0f1230 100%); }
+  canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+  #title { position: absolute; left: 0; right: 0; bottom: 5%; text-align: center; color: #fff; }
+  #title b { display: block; font-weight: 900; letter-spacing: -0.02em; line-height: 1; text-shadow: 0 0.06em 0 #c2410c, 0 0.12em 0.3em #000a; }
+  #title b i { font-style: normal; color: #ff8a3d; }
+  #title span { display: inline-block; margin-top: 0.7em; font-weight: 700; background: #0b0e24cc; border: 0.12em solid #ff8a3d; border-radius: 99em; padding: 0.35em 1.1em; }
+  .bubble { position: absolute; background: #fff; color: #1b1f33; font-weight: 800; border-radius: 0.8em; padding: 0.45em 0.9em; box-shadow: 0 0.3em 1em #0007; white-space: nowrap; }
+  .bubble::after { content: ""; position: absolute; left: 22%; bottom: -0.55em; border: 0.6em solid transparent; border-top-color: #fff; border-bottom: 0; }
+  .cmd { position: absolute; background: #34407a; color: #fff; font-weight: 700; border-radius: 0.8em; padding: 0.45em 0.9em; box-shadow: 0 0.3em 1em #0007; white-space: nowrap; font-family: ui-monospace, Menlo, Consolas, monospace; }
+</style></head>
+<body>
+<canvas id="c"></canvas>
+<div class="cmd" id="cmd">&gt; put all the red balls in the bin</div>
+<div class="bubble" id="bub">On it! 🤖</div>
+<div id="title"><b>Robot<i>Match</i></b><span>Build it · Teach it · Talk to it</span></div>
+<script type="module">
+import { World } from '/js/sim.js';
+import { PARTS } from '/js/sim.js';
+import { View } from '/js/render.js';
+const q = new URLSearchParams(location.search), kind = q.get('k') || 'land';
+const W = innerWidth, H = innerHeight, u = Math.min(W, H);
+const def = {
+  map: ['.........', '.c..l..o.', '..o...n..', '....R....', '.q.....k.', '...b.p...', '.........'], dir: 2,
+  legend: { c: { type: 'crate', color: 'yellow' }, k: { type: 'crate', color: 'red' }, o: { type: 'ball', color: 'red' }, b: { type: 'ball', color: 'blue', size: 'big' }, n: { type: 'bin', color: null }, l: { type: 'lamp', color: null, on: true }, q: { type: 'battery', color: null }, p: { type: 'pad', color: 'green' } },
+};
+const world = new World(def);
+Object.keys(PARTS).forEach((p) => world.parts.add(p));
+const held = { id: 99, key: 'h', type: 'ball', color: 'red', x: world.robot.x, y: world.robot.y, held: true };
+world.ents.push(held); world.robot.holding = held;
+const view = new View(document.getElementById('c'));
+view.load(world);
+const P = { land: { az: 0.5, pol: 1.02, dist: 6.6 }, port: { az: 0.42, pol: 0.98, dist: 5.6 }, sq: { az: 0.5, pol: 1.0, dist: 6.4 } }[kind];
+Object.assign(view.orbit, P);
+// frame the robot slightly above centre so the title fits underneath
+view.root.position.set(0, { land: 0.75, port: 0.35, sq: 0.25 }[kind], 0);
+const T = document.getElementById('title'), fs = { land: u * 0.19, port: u * 0.15, sq: u * 0.15 }[kind];
+T.querySelector('b').style.fontSize = fs + 'px'; T.querySelector('span').style.fontSize = fs * 0.2 + 'px';
+const cmd = document.getElementById('cmd'), bub = document.getElementById('bub');
+const bf = { land: u * 0.04, port: u * 0.036, sq: u * 0.036 }[kind];
+cmd.style.fontSize = bf + 'px'; bub.style.fontSize = bf * 1.2 + 'px';
+const pos = { land: { cmd: [4, 6], bub: [55, 31] }, port: { cmd: [5, 19], bub: [53, 29] }, sq: { cmd: [4, 21], bub: [54, 31] } }[kind];
+cmd.style.right = pos.cmd[0] + '%'; cmd.style.top = pos.cmd[1] + '%'; bub.style.left = pos.bub[0] + '%'; bub.style.top = pos.bub[1] + '%';
+if (q.get('plain')) { T.style.display = cmd.style.display = bub.style.display = 'none'; }
+setTimeout(() => { window.__ready = true; }, 1500);
+</script>
+</body></html>
