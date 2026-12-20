@@ -42,3 +42,9 @@ Writes `dist/crazygames/` and `dist/bolt-crazygames.zip` (upload this). The buil
 CrazyGames SDK v3 script tag; `js/platform.js` then reports loading/gameplay events, saves progress
 through the portal, and requests a mid-game ad between missions (from mission 3 on).
 On any other host the wrapper is a no-op.
+
+### Releases
+
+`.github/workflows/build.yml` runs the tests on every push and pull request. When a GitHub
+release is published it also builds `bolt-crazygames.zip` and attaches it to that release,
+so the package can be downloaded from the release page.
