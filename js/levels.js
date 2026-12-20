@@ -208,7 +208,7 @@ export const LEVELS = [
     brief: 'This door swings shut a few steps after it opens, and the button is on Screw’s side. Screw has a Logic Core too — so instead of asking again and again, give Screw a standing rule over the radio and get on with the job.',
     goalText: 'All the balls in the bin',
     hints: ['tell Screw to press the button', 'tell Screw: whenever the door is closed, press the button', 'put all the balls in the bin', 'when the door is open, go to the bin'],
-    map: ['.....#.....', '.o...=..u..', '.R.o.D.....', '.o...#.n.S.', '.....#.....'], dir: 1,
+    map: ['.....#..u..', '.o...=.....', '.R.o.D.....', '.o...#.n.S.', '.....#.....'], dir: 1,
     legend: { o: ball('red'), n: BIN, u: { type: 'button', color: 'red', door: 'D' }, D: { type: 'door', color: null, open: false }, S: bot('Screw', 0x4dabf7, [...BASE, 'arm', 'logic'], 0) },
     onStep: (w, say) => { const d = w.byKey('D'); if (!d.open) { d.t = 0; return; } d.t = (d.t || 0) + 1; if (d.t >= 6 && !w.occupied(d.x, d.y)) { d.open = false; d.t = 0; say('🚪 The door swings shut.'); } },
     goal: (w) => w.ents.filter((e) => e.type === 'ball').every((e) => e.inBin),
