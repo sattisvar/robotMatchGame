@@ -78,7 +78,8 @@ export class View {
     });
     this.robot = this.bots[0].g;
     this.orbit.dist = Math.max(w * 1.2, h * 1.95) + 2;
-    this.orbit.az = 0;
+    // turn the camera a little when a door sits in a north–south wall, so it isn't seen edge-on
+    this.orbit.az = world.ents.some((e) => e.type === 'door' && e.vert) ? -0.5 : 0;
     this.syncParts(true);
   }
   buildEnt(e) {
@@ -98,9 +99,10 @@ export class View {
       case 'button': g.add(cyl(0.3, 0.34, 0.08, mat(0x555b75), 0, 0.04, 0), cyl(0.2, 0.2, 0.1, cm, 0, 0.11, 0)); break;
       case 'door': {
         const pm = mat(0x6b7299);
-        g.add(box(0.14, 1.1, 1, pm, -0.43, 0.55, 0), box(0.14, 1.1, 1, pm, 0.43, 0.55, 0), box(1, 0.14, 1, pm, 0, 1.12, 0));
-        const panel = box(0.72, 1.0, 0.16, mat(0xf5a524, { metalness: 0.3 }), 0, 0.5, 0);
+        g.add(box(0.14, 1.1, 0.5, pm, -0.43, 0.55, 0), box(0.14, 1.1, 0.5, pm, 0.43, 0.55, 0), box(1, 0.14, 0.5, pm, 0, 1.12, 0));
+        const panel = box(0.72, 1.0, 0.22, mat(0xf5a524, { metalness: 0.3 }), 0, 0.5, 0);
         g.add(panel); g.userData.panel = panel;
+        if (e.vert) g.rotation.y = Math.PI / 2;
         break;
       }
       case 'crate': g.add(box(0.62, 0.62, 0.62, cm, 0, 0.31, 0), box(0.66, 0.08, 0.66, mat(0x3a3f55), 0, 0.31, 0)); break;

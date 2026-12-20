@@ -51,7 +51,9 @@ export class World {
     }));
     this.robot.home = { x: this.robot.x, y: this.robot.y };
     def.init?.(this);
-    for (const e of this.ents) if (e.type === 'window') e.vert = this.walls.has(e.x + ',' + (e.y - 1)) || this.walls.has(e.x + ',' + (e.y + 1));
+    // doors and windows turn to sit in the wall they belong to
+    const wallish = (x, y) => this.walls.has(x + ',' + y) || this.ents.some((e) => (e.type === 'window' || e.type === 'door') && e.x === x && e.y === y);
+    for (const e of this.ents) if (e.type === 'window' || e.type === 'door') e.vert = (wallish(e.x, e.y - 1) || wallish(e.x, e.y + 1)) && !(wallish(e.x - 1, e.y) && wallish(e.x + 1, e.y));
     this.update();
     for (const e of this.ents) if (e.type === 'button') e.link = this.ents.find((d) => d.key === e.door)?.id;
   }
