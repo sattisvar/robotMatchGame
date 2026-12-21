@@ -76,7 +76,8 @@ for (const level of LEVELS) {
 // sandbox behaviours
 const sb = LEVELS.at(-1);
 const checks = [
-  [['open the door and go to the purple pad'], (w) => w.robot.x === w.byKey('p').x && w.robot.y === w.byKey('p').y],
+  [['open the door and go to the purple pad'], (w, b, log) => log.at(-1).includes('[error]') && w.byKey('D').open],
+  [['open the door then go through the door', 'go to the purple pad'], (w) => w.robot.x === w.byKey('p').x && w.robot.y === w.byKey('p').y],
   [['put every ball except the blue ones in the bin then paint the bin pink'], (w) => w.byKey('n').color === 'pink' && w.byKey('n').contents.length === 2],
   [['turn on the lamp', 'is the lamp on?'], (w, b, log) => w.byKey('l').on && log.at(-1).includes('Yes')],
   [['switch the light on then turn it off'], (w) => !w.byKey('l').on],
@@ -92,15 +93,20 @@ const checks = [
   [['party means dance and say woohoo', 'party'], (w, b, log) => log.some((l) => l.includes('[speech] woohoo'))],
   [['what is in the bin?', 'open the door then put the farthest battery in the bin', 'what is in the bin?'], (w, b, log) => log.at(-1).includes('battery')],
   [['if there is a ball next to the bin, paint it purple'], (w) => true],
-  [['open the door', 'grab the red crate, then put it left of the plant'], (w) => w.byKey('k').x === w.byKey('t').x - 1 && w.byKey('k').y === w.byKey('t').y],
+  [['open the door then go through the door', 'grab the red crate, then put it left of the plant'], (w) => w.byKey('k').x === w.byKey('t').x - 1 && w.byKey('k').y === w.byKey('t').y],
   [['fetch the yellow crate and drop it'], (w) => !w.robot.holding],
   [['hello bolt', 'good robot', 'who are you?'], (w, b, log) => log.at(-1).includes('Bolt')],
-  [['open the door, then paint both crates white'], (w) => w.byKey('c').color === 'white' && w.byKey('k').color === 'white'],
+  [['open the door then go through the door', 'paint both crates white'], (w) => w.byKey('c').color === 'white' && w.byKey('k').color === 'white'],
   [['go to the door'], (w, b, log) => true],
   [['go to the pad'], (w, b, log) => log.at(-1).includes('[error]')],
   // ordinals, comparisons, for each
-  [['is the yellow crate heavier than the red crate?'], (w, b, log) => log.at(-1).includes('Yes')],
-  [['is the red crate heavier than the yellow crate?'], (w, b, log) => log.at(-1).includes('No')],
+  [['what do you see?'], (w, b, log) => !log.at(-1).includes('Screw')],
+  [['open the door then go through the door', 'go to the purple pad', 'what do you see?'], (w, b, log) => log.at(-1).includes('Screw')],
+  // the red crate is behind the wall: nothing to compare until the robot has seen it
+  [['is the yellow crate heavier than the red crate?'], (w, b, log) => log.at(-1).includes("can't compare")],
+  [['where is the red crate?'], (w, b, log) => log.at(-1).includes("can't see")],
+  [['open the door then go through the door', 'is the yellow crate heavier than the red crate?'], (w, b, log) => log.at(-1).includes('Yes')],
+  [['open the door then go through the door', 'is the red crate heavier than the yellow crate?'], (w, b, log) => log.at(-1).includes('No')],
   [['how heavy is the yellow crate?'], (w, b, log) => log.at(-1).includes("can't measure")],
   [['pick up the heavy crate'], (w, b, log) => log.at(-1).includes("can't measure") && !w.robot.holding],
   [['pick up the last ball', 'what are you holding?'], (w, b, log) => log.at(-1).includes('red ball')],
@@ -124,7 +130,7 @@ const checks = [
   [['red is its color'], (w, b, log) => log.at(-1).includes('already means something')],
   [['coco is the color of the lamp'], (w, b, log) => log.at(-1).includes('no colour')],
   [['put the matching ball in the bin'], (w, b, log) => log.at(-1).includes('[error]')],
-  [['open the door', 'pick up the red crate', 'put it on the purple pad'], (w) => w.byKey('k').x === w.byKey('p').x && w.byKey('k').y === w.byKey('p').y],
+  [['open the door then go through the door', 'pick up the red crate', 'put it on the purple pad'], (w) => w.byKey('k').x === w.byKey('p').x && w.byKey('k').y === w.byKey('p').y],
 ];
 for (const [cmds, fn] of checks) {
   const { w, b, log } = await play(sb, cmds);

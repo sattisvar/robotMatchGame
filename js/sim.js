@@ -844,7 +844,7 @@ export class Brain {
       case 'cond': {
         const cd = a.cond, v = this.evalCond(cd);
         if (cd.kind === 'count') return this.speak(`${v ? 'Yes' : 'No'} — I count ${cd.seen[0]} and ${cd.seen[1]}.`);
-        if (!cd.pair[0] || !cd.pair[1]) return this.speak("I can't see both of them, so I can't compare.");
+        if (!cd.pair[0] || !cd.pair[1]) return this.speak(`I can't compare: I need to have seen both, and I don't know any ${(cd.pair[0] ? cd.b : cd.a).text.replace(/^(the|a|an) /, '')}.` + (this.w.def.sight ? ' Walls and closed doors hide things from my camera.' : ''));
         // answer in the player's own words: two look-alike crates would both be “the yellow crate”
         if (cd.same) return this.speak(`No — ${cd.a.text} and ${cd.b.text} are the same.`);
         return this.speak(`${v ? 'Yes' : 'No'} — ${v ? cd.a.text : cd.b.text} is ${cd.word} than ${v ? cd.b.text : cd.a.text}.`);
@@ -861,7 +861,7 @@ export class Brain {
         const ents = w.ents.filter((e) => refs.some((x) => this.related(a.prep, e, x)));
         return this.speak(ents.length ? `I see ${this.listing(ents)} there.` : 'Nothing.');
       }
-      case 'see': this.need('camera', "I can't see a thing"); return this.speak(`I see ${this.listing(w.ents.filter((e) => !e.inBin && (!w.def.sight || w.sees(r, e.x, e.y)))) || 'nothing'}${w.all().length > 1 ? ' — and ' + w.all().filter((b) => b !== r).map((b) => b.name).join(' and ') : ''}.`);
+      case 'see': this.need('camera', "I can't see a thing"); return this.speak(`I see ${this.listing(w.ents.filter((e) => !e.inBin && (!w.def.sight || w.sees(r, e.x, e.y)))) || 'nothing'}${((bots) => (bots.length ? ' — and ' + bots.map((b) => b.name).join(' and ') : ''))(w.all().filter((b) => b !== r && (!w.def.sight || w.sees(r, b.x, b.y))))}.`);
       case 'holding': return this.speak(r.holding ? `I'm holding ${this.desc(r.holding)}.` : 'My gripper is empty.');
       case 'who': return this.speak(`I'm ${this.name}, a robot built from ${r.parts.size} part${r.parts.size === 1 ? '' : 's'}. I understand language with hand-made rules — no neural network inside!`);
       case 'energy': return this.speak(r.energy == null ? "I'm plugged into the wall here — unlimited energy." : `I have ${r.energy - COST.speak} of ${MAX_ENERGY} kWh left${r.energy - COST.speak < 30 ? ' — I should charge soon!' : '.'}`);
