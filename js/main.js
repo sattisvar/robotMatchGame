@@ -117,7 +117,7 @@ async function buy(what) {
 function renderGoal() {
   const stars = save.stars[level.id];
   $('goal').innerHTML = `<span class="pill">🎯 <b>${esc(nm(level.goalText))}</b></span>` + (level.sandbox ? '' : `<span class="pill">Instructions: <b>${brain.stats.commands}</b> · par ${level.par}</span>`) + (stars ? `<span class="pill">${'★'.repeat(stars)}</span>` : '')
-    + (world.robot.energy == null ? '' : `<span class="pill energy${world.robot.energy < 20 ? ' low' : ''}">⚡ <b>${world.robot.energy}</b> / ${MAX_ENERGY} kWh <i><u style="width:${world.robot.energy}%"></u></i></span>`);
+    + (world.robot.energy == null ? '' : `<span class="pill energy${world.robot.energy < 20 ? ' low' : ''}${world.robot.energy < 15 ? ' critical' : ''}" style="animation-delay:-${Date.now() % 900}ms">⚡ <b>${world.robot.energy}</b> / ${MAX_ENERGY} kWh <i><u style="width:${world.robot.energy}%"></u></i></span>`);
 }
 function renderInstall() {
   const todo = level.part.filter((p) => !world.parts.has(p));
