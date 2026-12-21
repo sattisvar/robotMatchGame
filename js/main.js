@@ -9,7 +9,8 @@ const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const TAG_COLOR = { BOT: '#4dabf7', VERB: '#ff8a3d', NOUN: '#3dd68c', ADJ: '#60a5fa', SUPER: '#60a5fa', DET: '#8b93b8', QUANT: '#f5c518', NUM: '#f5c518', PREP: '#c084fc', DIR: '#2dd4bf', SEP: '#f472b6', PRON: '#f472b6', LOGIC: '#a78bfa', WH: '#fb7185', COND: '#a78bfa', UNK: '#ff6b6b', MACRO: '#f76b15', NAME: '#f76b15', FILLER: '#5f6788', SOCIAL: '#fb7185', PART: '#ff8a3d', NEG: '#ff6b6b' };
 
-let save = { stars: {}, done: 0, name: '', coins: 20, sols: {}, clues: {} };
+const fresh = () => ({ stars: {}, done: 0, name: '', coins: 20, sols: {}, clues: {} });
+let save = fresh();
 // electrons: earned by solving missions (and by new, different solutions), spent on clues
 const CLUE = 15, SOLUTION = 40, AD = 20, COIN = '⚛';
 let runSig = []; // structure of each instruction of this attempt — two attempts with the same structure are the same solution
@@ -197,8 +198,23 @@ function shutdown() {
   $('win').hidden = false;
 }
 function showLevels() {
-  $('levels').innerHTML = `<div class="card"><h2>Missions</h2><div class="lvlgrid">${LEVELS.map((l, i) => `<button data-i="${i}" ${i > save.done ? 'disabled' : ''}>${l.sandbox ? '∞' : i + 1}. ${esc(l.title)}<small>${l.sandbox ? (i > save.done ? '🔒' : 'free play') : save.stars[l.id] ? '★'.repeat(save.stars[l.id]) : i > save.done ? '🔒' : '—'}</small></button>`).join('')}</div><button class="primary" id="closelv">Close</button></div>`;
+  $('levels').innerHTML = `<div class="card"><h2>Missions</h2><div class="lvlgrid">${LEVELS.map((l, i) => `<button data-i="${i}" ${i > save.done ? 'disabled' : ''}>${l.sandbox ? '∞' : i + 1}. ${esc(l.title)}<small>${l.sandbox ? (i > save.done ? '🔒' : 'free play') : save.stars[l.id] ? '★'.repeat(save.stars[l.id]) : i > save.done ? '🔒' : '—'}</small></button>`).join('')}</div><button class="primary" id="closelv">Close</button><button class="wipe" id="wipe">Erase all progress…</button></div>`;
   $('levels').hidden = false;
+}
+// Wiping the save takes three deliberate steps: a small link, a warning that lists what goes, and typing a word.
+function showWipe() {
+  const stars = Object.values(save.stars).reduce((a, b) => a + b, 0), n = Object.keys(save.stars).length;
+  $('levels').innerHTML = `<div class="card danger"><h2>⚠️ Erase all progress?</h2>
+    <p>This <b>cannot be undone</b>. You will lose:</p>
+    <ul class="losses"><li>${n} solved mission${n === 1 ? '' : 's'} and ${stars} ★</li><li>${save.coins} ${COIN} electrons</li><li>every clue and solution you bought</li><li>your robot’s name, <b>${esc(botName())}</b></li></ul>
+    <p>The game goes back to mission 1. To confirm, type <b>ERASE</b> below.</p>
+    <input id="wipeword" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="type ERASE">
+    <div><button class="primary" id="wipeno">Keep my progress</button><button class="wipe go" id="wipeyes" disabled>Erase everything</button></div></div>`;
+  $('wipeword').addEventListener('input', (e) => { $('wipeyes').disabled = e.target.value.trim().toUpperCase() !== 'ERASE'; });
+}
+function wipe() {
+  save = fresh(); save.named = true; persist();
+  $('levels').hidden = true; load(0); askName();
 }
 
 $('form').addEventListener('submit', (e) => { e.preventDefault(); const v = $('input').value; $('input').value = ''; submit(v); });
@@ -218,7 +234,7 @@ $('hints').addEventListener('click', (e) => {
 $('install').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) install(b.dataset.p); });
 $('shop').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b && !busy) install(b.dataset.p, !world.parts.has(b.dataset.p)); });
 $('win').addEventListener('click', (e) => { if (e.target.id === 'go') nextMission(); else if (e.target.id === 'again') load(li); else if (e.target.id === 'keep') $('win').hidden = true; });
-$('levels').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; if (b.id === 'closelv') $('levels').hidden = true; else load(+b.dataset.i); });
+$('levels').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; if (b.id === 'closelv') $('levels').hidden = true; else if (b.id === 'wipe') showWipe(); else if (b.id === 'wipeno') showLevels(); else if (b.id === 'wipeyes') { if (!b.disabled) wipe(); } else load(+b.dataset.i); });
 function askName() {
   $('nameinput').value = save.name || '';
   $('naming').hidden = false;
