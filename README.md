@@ -28,7 +28,7 @@ Solves every mission through the language engine and checks ~25 extra sentences.
 
 - `js/nlp.js` — tokenizer, lemmatizer, edit-distance spell-fix, tagger, recursive-descent parser
 - `js/sim.js` — grid world, path-finding, reference resolution, action interpreter, answers
-- `js/levels.js` — the 29 missions + sandbox (two with an energy budget, five with helper robots reached by radio, four about rules: if · when · whenever · until · never, three with limited sight and windows, four with broken helper robots)
+- `js/levels.js` — the 33 missions + sandbox (two with an energy budget, five with helper robots reached by radio, four about rules: if · when · whenever · until · never, three with limited sight and windows, four with broken helper robots, four about ordinals, comparisons and “for each”)
 - `js/render.js` — three.js view · `js/main.js` — UI
 - `vendor/` — three.js r170 (MIT)
 

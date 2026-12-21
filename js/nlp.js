@@ -77,6 +77,20 @@ add('full charged fresh', 'ADJ', { k: 'state', v: 'full' });
 add('nearest closest nearby', 'SUPER', 'nearest');
 add('farthest furthest', 'SUPER', 'farthest');
 add('other another', 'OTHER', 'other');
+// --- ranking and comparing: the robot cannot measure weight or size, only compare two things
+add('heaviest', 'SUPER', 'heaviest'); add('lightest', 'SUPER', 'lightest');
+add('biggest largest', 'SUPER', 'biggest'); add('smallest tiniest', 'SUPER', 'smallest');
+add('closer nearer', 'CMPADJ', 'nearest'); add('farther further', 'CMPADJ', 'farthest');
+add('heavier', 'CMPADJ', 'heaviest'); add('lighter', 'CMPADJ', 'lightest');
+add('bigger larger', 'CMPADJ', 'biggest'); add('smaller', 'CMPADJ', 'smallest');
+add('heavy', 'ADJ', { k: 'abs', v: 'weight' });
+add('matching', 'ADJ', { k: 'same' });
+add('second', 'ORD', 2); add('third', 'ORD', 3); add('fourth', 'ORD', 4); add('fifth', 'ORD', 5); add('sixth', 'ORD', 6);
+add('last', 'ORD', -1); add('middle', 'ORD', 0);
+add('leftmost westernmost', 'EDGE', 'left'); add('rightmost easternmost', 'EDGE', 'right');
+add('topmost northernmost', 'EDGE', 'north'); add('bottommost southernmost', 'EDGE', 'south');
+add('more', 'MORE', '>'); add('fewer less', 'MORE', '<'); add('than', 'THAN');
+add('top', 'DIR', 'north'); add('bottom', 'DIR', 'south');
 // --- function words
 add('the a an this that these those your my', 'DET');
 add('all every each', 'QUANT', 'all');
@@ -132,6 +146,7 @@ add('where', 'WH', 'where');
 add('what which', 'WH', 'what');
 add('who', 'WH', 'who');
 add('please kindly now just quickly slowly carefully robot bot bolt ok okay hey also first me gently really', 'FILLER');
+add('first', 'ORD', 1);
 add('hello hi greetings howdy', 'SOCIAL', 'greet');
 add('thanks thank', 'SOCIAL', 'thanks');
 add('good great nice awesome excellent perfect bravo amazing clever smart', 'SOCIAL', 'praise');
@@ -168,6 +183,10 @@ const PHRASES = [
   ['do it again', 'VERB', 'again'], ['do that again', 'VERB', 'again'], ['repeat that', 'VERB', 'again'],
   ['one more time', 'VERB', 'again'], ['same again', 'VERB', 'again'],
   ['go home', 'VERB', 'home'], ['come back', 'VERB', 'home'], ['come home', 'VERB', 'home'], ['return home', 'VERB', 'home'],
+  ['for each', 'FOREACH'], ['for every', 'FOREACH'], ['for all', 'FOREACH'],
+  ['of the same color', 'SAME'], ['of the same colour', 'SAME'], ['with the same color', 'SAME'], ['with the same colour', 'SAME'], ['of its color', 'SAME'], ['of its colour', 'SAME'], ['of that color', 'SAME'],
+  ['same colored', 'ADJ', { k: 'same' }], ['same coloured', 'ADJ', { k: 'same' }], ['same color', 'ADJ', { k: 'same' }], ['same colour', 'ADJ', { k: 'same' }],
+  ['how heavy', 'WH', 'abs'], ['how big', 'WH', 'abs'], ['how large', 'WH', 'abs'], ['how small', 'WH', 'abs'], ['how light', 'WH', 'abs'],
   ['all of', 'QUANT', 'all'], ['each of', 'QUANT', 'all'], ['a couple of', 'NUM', 2],
 ].map(([p, tag, sem]) => ({ words: p.split(' '), tag, sem: sem === undefined ? p : sem }))
   .sort((a, b) => b.words.length - a.words.length);
@@ -360,6 +379,18 @@ class Parser {
       while (this.is('SEP', ',') || this.is('SEP', 'then')) this.p++;
       return { act: 'until', cond, body: this.body(false) };
     }
+    // "for each ball, pick it up and put it in the matching bin": the body runs once per thing, "it" is that thing
+    if (this.is('FOREACH')) {
+      this.eat('FOREACH');
+      this.need('rank', 'a loop over things (“for each”)');
+      this.eat('OF');
+      const np = this.np();
+      if (!np) this.fail(`For each what? I expected a kind of thing, but found ${this.here()}.`);
+      np.quant = 'all';
+      while (this.is('SEP', ',')) this.p++;
+      if (this.end) this.fail(`For each ${np.text} — do what? Try “for each ball, put it in the bin”.`);
+      return { act: 'foreach', np, body: this.body(true) };
+    }
     if (this.is('VERB', 'repeat')) {
       this.eat('VERB', 'repeat');
       this.need('logic', 'a loop (“repeat”)');
@@ -446,17 +477,51 @@ class Parser {
     }
     else if (this.is('COND')) {
       const k = this.eat('COND').sem;
-      const np = this.np();
-      if (!np) this.fail(`After “if ${this.textOf(start, this.p)}” I expected a thing, but found ${this.here()}.`);
-      c = { kind: k === 'holding' ? 'holding' : 'exists', np };
+      if (k !== 'holding' && this.countAhead()) c = this.countCmp();
+      else {
+        const np = this.np();
+        if (!np) this.fail(`After “if ${this.textOf(start, this.p)}” I expected a thing, but found ${this.here()}.`);
+        c = { kind: k === 'holding' ? 'holding' : 'exists', np };
+      }
     } else {
       const np = this.np({ noRel: false });
       if (!np) this.fail(`After “if” I expected a condition like “the door is open”, but found ${this.here()}.`);
       if (!this.eat('AUX', 'is')) this.fail(`I expected “is” in the condition, but found ${this.here()}.`);
-      c = { kind: 'is', np, ...this.pred() };
+      c = this.is('CMPADJ') ? this.cmpTail(np) : { kind: 'is', np, ...this.pred() };
     }
     c.text = this.textOf(start, this.p);
     return c;
+  }
+  // "more red balls than blue balls" / "more than 2 crates" (after "there are")
+  countAhead() { return this.is('MORE') || (this.is('CMP') && this.is('NUM', undefined, 1)); }
+  countCmp() {
+    this.need('rank', 'comparing two counts');
+    if (this.is('CMP')) {
+      const op = this.eat('CMP').sem, n = this.eat('NUM').sem;
+      const a = this.np();
+      if (!a) this.fail(`More than ${n} of what? I found ${this.here()}.`);
+      return { kind: 'count', a, op, n };
+    }
+    const op = this.eat('MORE').sem;
+    const a = this.np();
+    if (!a) this.fail(`I expected a kind of thing to count, but found ${this.here()}.`);
+    if (!this.eat('THAN')) this.fail(`I expected “than …” to compare with, but found ${this.here()}.`);
+    if (this.is('NUM') && !this.canStartNPafterNum()) return { kind: 'count', a, op, n: this.eat('NUM').sem };
+    const b = this.np();
+    if (!b) this.fail(`More than what? I expected a kind of thing after “than”, but found ${this.here()}.`);
+    return { kind: 'count', a, op, b };
+  }
+  canStartNPafterNum() { return ['ADJ', 'NOUN', 'SUPER', 'OTHER'].some((t) => this.is(t, undefined, 1)); }
+  // "(the crate is) heavier than the ball" / "closer to the bin than the lamp"
+  cmpTail(a) {
+    const tok = this.eat('CMPADJ');
+    this.need('rank', `the comparison “${tok.tok.text}”`);
+    let ref = null;
+    if (!this.end && (this.t[this.p].text === 'to' || this.t[this.p].text === 'from') && this.canStartNP(1)) { this.p++; ref = this.np1({ noRel: true }); }
+    if (!this.eat('THAN')) this.fail(`“${tok.tok.text}” than what? I expected “than …”, but found ${this.here()}.`);
+    const b = this.np();
+    if (!b) this.fail(`I expected a thing after “than”, but found ${this.here()}.`);
+    return { kind: 'cmp', key: tok.sem, word: tok.tok.text, a, b, ref };
   }
   pred() {
     const neg = !!this.eat('NEG');
@@ -540,6 +605,7 @@ class Parser {
       this.eat('AUX');
       const np = this.np({ noRel: true });
       if (!np) this.fail(`“Is …” what? I expected a thing but found ${this.here()}.`);
+      if (this.is('CMPADJ')) { const cond = this.cmpTail(np); cond.text = this.textOf(start + 1, this.p); return { act: 'query', q: 'cond', cond }; }
       return { act: 'query', q: 'is', np, ...this.pred() };
     }
     if (this.is('VERB')) return this.verbClause();
@@ -563,6 +629,8 @@ class Parser {
     else if (q === 'count') { node = { act: 'query', q: 'count', np: wantNP('How many of what?') }; this.eat('AUX'); tail(); if (this.is('PREP')) { const save = this.p; const prep = this.eat('PREP').sem; const rn = REL_PREPS.has(prep) && this.np(); if (rn) { node.np.rel = { prep, np: rn }; this.need('spatial', 'a spatial relation'); } else this.p = save; } }
     else if (q === 'energy') { this.need('gauge', 'a question about my own energy'); while (this.eat('AUX') || this.eat('COND') || this.eat('WH', 'holdq') || this.eat('LOW') || (this.is('PRON', 'you') && ++this.p) || this.eat('VERB') || this.eat('PART')); node = { act: 'query', q: 'energy' }; }
     else if (q === 'color') { this.eat('AUX'); node = { act: 'query', q: 'color', np: wantNP('What color is what?') }; this.eat('AUX'); }
+    else if (q === 'seeq' && this.countAhead()) { const s0 = this.p; const cond = this.countCmp(); cond.text = this.textOf(s0, this.p); node = { act: 'query', q: 'cond', cond }; }
+    else if (q === 'abs') { this.eat('AUX'); this.np(); this.eat('AUX'); node = { act: 'query', q: 'abs' }; }
     else if (q === 'seeq') node = { act: 'query', q: 'exists', np: wantNP('Is there a what?') };
     else if (q === 'holdq') node = { act: 'query', q: 'holdq', np: wantNP('Am I holding what?') };
     else if (q === 'what') {
@@ -574,6 +642,12 @@ class Parser {
       } else {
         const np = this.np();
         if (!np) this.fail('I can answer “what is in the bin?”, “what do you see?”, “what color is …?” — but not that one.');
+        // "which crate is the heaviest?" / "which ball is closer?"
+        if (this.is('AUX', 'is') && (this.is('SUPER', undefined, 1) || this.is('CMPADJ', undefined, 1) || (this.is('DET', undefined, 1) && this.is('SUPER', undefined, 2)))) {
+          this.eat('AUX'); this.eat('DET');
+          np.super = (this.eat('SUPER') || this.eat('CMPADJ')).sem; delete np.quant; np.plural = false;
+          this.need(np.super === 'nearest' || np.super === 'farthest' ? 'spatial' : 'rank', 'ranking things');
+        }
         node = { act: 'query', q: 'where', np };
       }
     } else node = { act: 'query', q };
@@ -649,7 +723,8 @@ class Parser {
         if (this.is('NUM') && this.is('UNIT', undefined, 1)) return this.moveArgs('go');
         let np = null;
         if (!(this.is('PREP') && !this.is('PRON'))) np = this.np();
-        const part = this.eat('PART') || part0;
+        // "put it on the pad": here “on” starts the destination, it is not the particle of “put on”
+        const part = (this.is('PREP') && this.canStartNP(1) ? null : this.eat('PART')) || part0;
         let dest = this.dest();
         if (!np && verb === 'pick') this.fail(`${word} what? I expected a thing after “${word}”, but found ${this.here()}.`);
         if (verb === 'pick' && !dest) {
@@ -763,11 +838,11 @@ class Parser {
 
   nounAhead() {
     let k = 1;
-    while (this.is('ADJ', undefined, k) || this.is('SUPER', undefined, k)) k++;
+    while (this.is('ADJ', undefined, k) || this.is('SUPER', undefined, k) || this.is('ORD', undefined, k) || this.is('EDGE', undefined, k) || this.is('CMPADJ', undefined, k)) k++;
     return this.is('NOUN', undefined, k);
   }
   canStartNP(off = 0) {
-    return ['DET', 'QUANT', 'ADJ', 'NOUN', 'PRON', 'NAME', 'BOT', 'SUPER', 'OTHER', 'NUM'].some((t) => this.is(t, undefined, off));
+    return ['DET', 'QUANT', 'ADJ', 'NOUN', 'PRON', 'NAME', 'BOT', 'SUPER', 'OTHER', 'NUM', 'EDGE', 'CMPADJ'].some((t) => this.is(t, undefined, off));
   }
   np(opts = {}) {
     const first = this.np1(opts);
@@ -817,6 +892,10 @@ class Parser {
     }
     for (;;) {
       if (this.is('NEG') && this.is('ADJ', undefined, 1)) { this.p++; np.adjs.push({ ...this.eat('ADJ').sem, neg: true }); this.need('logic', 'negation (“not”)'); got = true; }
+      else if (this.is('ORD') && np.ord == null && ['ADJ', 'NOUN', 'SUPER', 'CMPADJ'].some((t) => this.is(t, undefined, 1)) || (this.is('ORD') && np.ord == null && this.is('PRON', 'one', 1))) { np.ord = this.eat('ORD').sem; got = true; this.need('rank', `the ordinal “${this.t[this.p - 1].text}”`); }
+      else if (this.is('EDGE')) { np.ord = 1; np.from = this.eat('EDGE').sem; got = true; this.need('rank', `“${this.t[this.p - 1].text}” (ranking positions)`); }
+      else if (this.is('CMPADJ') && !this.is('THAN', undefined, 1)) { np.super = this.eat('CMPADJ').sem; got = true; this.need('rank', `the comparison “${this.t[this.p - 1].text}”`); }
+      else if (this.is('SUPER') && !['nearest', 'farthest'].includes(this.cand('SUPER').sem)) { np.super = this.eat('SUPER').sem; got = true; this.need('rank', `“${this.t[this.p - 1].text}” (comparing things)`); }
       else if (this.is('SUPER')) { np.super = this.eat('SUPER').sem; got = true; this.need('spatial', `“${this.t[this.p - 1].text}” (comparing distances)`); }
       else if (this.is('ADJ')) { np.adjs.push(this.eat('ADJ').sem); got = true; }
       else break;
@@ -836,7 +915,21 @@ class Parser {
     if (np.plural && np.num == null && np.quant == null && np.det !== 'the') np.quant = 'all';
     // post-modifiers
     for (;;) {
-      if (!opts.noRel && !np.rel && this.is('PREP') && REL_PREPS.has(this.cand('PREP').sem) && this.canStartNP(1)) {
+      const word = this.end ? '' : this.t[this.p].text;
+      // "the second ball from the left"
+      if (np.ord != null && !np.from && word === 'from' && (this.is('DIR', undefined, 1) || (this.is('DET', undefined, 1) && this.is('DIR', undefined, 2)))) {
+        this.p++; this.eat('DET');
+        const d = this.eat('DIR').sem;
+        if (!['left', 'right', 'north', 'south', 'east', 'west'].includes(d)) this.fail('I can count from the left, the right, the top or the bottom.');
+        np.from = d === 'east' ? 'right' : d === 'west' ? 'left' : d;
+      // "the crate closest to the lamp"
+      } else if (this.is('SUPER') && !np.super && (this.is('PREP', 'to', 1) || (this.t[this.p + 1] && this.t[this.p + 1].text === 'from')) && this.canStartNP(2)) {
+        np.super = this.eat('SUPER').sem; this.p++;
+        np.superRef = this.np1({ noRel: true });
+        this.need('spatial', 'comparing distances to something');
+      } else if (this.is('SAME')) {
+        this.eat('SAME'); np.adjs.push({ k: 'same' });
+      } else if (!opts.noRel && !np.rel && this.is('PREP') && REL_PREPS.has(this.cand('PREP').sem) && this.canStartNP(1)) {
         const save = this.p;
         const prep = this.eat('PREP').sem;
         const inner = this.np1(opts);
@@ -919,8 +1012,9 @@ export function describeNP(np) {
   const bits = [];
   if (np.quant) bits.push(np.quant.toUpperCase()); else if (np.num != null) bits.push(`×${np.num}`); else bits.push(np.det === 'a' ? 'ANY-ONE' : np.plural ? 'ALL' : 'THE');
   if (np.other) bits.push('other');
-  if (np.super) bits.push(np.super);
-  for (const a of np.adjs) bits.push(`${a.neg ? '¬' : ''}${a.k}=${a.v}`);
+  if (np.ord != null) bits.push((np.ord === -1 ? 'last' : np.ord === 0 ? 'middle' : '#' + np.ord) + (np.super ? '' : ' from ' + (np.from || 'left')));
+  if (np.super) bits.push(np.super + (np.superRef ? ' to ' + describeNP(np.superRef) : ''));
+  for (const a of np.adjs) bits.push(a.k === 'same' ? 'same-colour-as-current' : `${a.neg ? '¬' : ''}${a.k}=${a.v}`);
   bits.push(np.type === 'one' ? '⟨same kind⟩' : np.type === 'any' ? 'thing' : np.type);
   let s = bits.join(' ');
   if (np.rel) s += ` [${np.rel.prep.replace('_', ' ')} → ${describeNP(np.rel.np)}]`;
@@ -938,6 +1032,7 @@ export function outline(actions, ind = 0) {
       case 'until': lines.push(`${pad}LOOP UNTIL ${a.cond.neg ? 'NOT ' : ''}(${a.cond.text})`, ...outline(a.body, ind + 1)); break;
       case 'forbid': lines.push(`${pad}NEVER  ← standing prohibition`, ...outline([a.inner], ind + 1)); break;
       case 'repeat': lines.push(`${pad}REPEAT ×${a.n}`, ...outline(a.body, ind + 1)); break;
+      case 'foreach': lines.push(`${pad}FOR EACH ${describeNP(a.np)}  ← “it” is the current one`, ...outline(a.body, ind + 1)); break;
       case 'macro': lines.push(`${pad}MACRO “${a.name}”`, ...outline(a.body, ind + 1)); break;
       case 'negated': lines.push(`${pad}NOT`, ...outline([a.inner], ind + 1)); break;
       case 'move': lines.push(`${pad}MOVE ${a.dir} ×${a.n}`); break;
@@ -945,7 +1040,7 @@ export function outline(actions, ind = 0) {
       case 'put': lines.push(`${pad}PUT  object: ${describeNP(a.np)}`, `${pad}     destination: ${a.dest.prep.replace('_', ' ')} → ${describeNP(a.dest.np)}`); break;
       case 'paint': lines.push(`${pad}PAINT ${describeNP(a.np)} → ${a.color}`); break;
       case 'switch': lines.push(`${pad}${a.door ? (a.on ? 'OPEN' : 'CLOSE') : 'SWITCH ' + (a.on ? 'ON' : 'OFF')} ${describeNP(a.np)}`); break;
-      case 'query': lines.push(`${pad}QUESTION:${a.q}${a.np ? ' ' + describeNP(a.np) : ''}`); break;
+      case 'query': lines.push(`${pad}QUESTION:${a.q}${a.np ? ' ' + describeNP(a.np) : ''}${a.cond ? ' (' + a.cond.text + ')' : ''}`); break;
       case 'say': lines.push(`${pad}SAY “${a.text}”`); break;
       case 'define': lines.push(`${pad}LEARN “${a.name}” := “${a.body}”`); break;
       case 'name': lines.push(`${pad}NAME ${describeNP(a.np)} := “${a.name}”`); break;

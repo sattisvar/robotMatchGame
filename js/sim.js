@@ -15,6 +15,7 @@ export const PARTS = {
   memory: { name: 'Memory Bank', icon: '💾', kind: 'chip', desc: 'Learn new words and names: “tidy means …”, “call the crate bob”, “again”.', try: 'tidy means put all the balls in the bin' },
   gauge: { name: 'Energy Gauge', icon: '⚡', kind: 'chip', desc: 'Self-monitoring: I can reason about my own energy and compare numbers (“below 30”).', try: 'how much energy do you have? · if your energy is below 30, charge' },
   radio: { name: 'Radio', icon: '📡', kind: 'body', desc: 'Talk to other robots: pass on orders, questions and even new words.', try: 'tell Screw to press the red button · Screw, what do you see?' },
+  rank: { name: 'Comparator', icon: '⚖️', kind: 'chip', desc: 'Ranking and comparing. I can’t measure weight or size, but I can compare two things — and count in order: “second”, “last”, “heaviest”, “for each”.', try: 'put the second ball from the left in the bin · is the red crate heavier than the blue one? · for each crate, put it on the matching pad · are there more red balls than blue ones?' },
   fuzzy: { name: 'Fuzzy Matcher', icon: '🩹', kind: 'chip', desc: 'Spell correction by edit distance: I can survive typos.', try: 'piant all the craets bleu' },
 };
 
@@ -278,9 +279,21 @@ export class Brain {
   }
 
   // ---------- reference resolution
+  // weight and size can't be read off a thing, only compared between two
+  metric(e, key, ref) {
+    if (key === 'nearest' || key === 'farthest') { const o = ref || this.r; return Math.abs(e.x - o.x) + Math.abs(e.y - o.y); }
+    if (key === 'heaviest' || key === 'lightest') return e.weight ?? ({ crate: 8, ball: 2, battery: 3 }[e.type] ?? 20) * (e.size === 'big' ? 2 : e.size === 'small' ? 0.5 : 1);
+    return e.size === 'big' ? 2 : e.size === 'small' ? 0 : 1;
+  }
+  rank(list, key, ref) {
+    const sign = key === 'nearest' || key === 'lightest' || key === 'smallest' ? 1 : -1;
+    return list.slice().sort((a, b) => sign * (this.metric(a, key, ref) - this.metric(b, key, ref)));
+  }
   adjMatch(e, a) {
     let m;
-    if (a.k === 'color') m = e.color === a.v;
+    if (a.k === 'abs') throw new RobotError("I can't measure weight or size — I can only compare two things. Try “the heaviest crate” or “is the red crate heavier than the blue one?”.");
+    if (a.k === 'same') { const f = this.ctx.focus || this.r.holding || this.ctx.lastEnts[0]; m = !!f && e !== f && !!f.color && e.color === f.color; }
+    else if (a.k === 'color') m = e.color === a.v;
     else if (a.k === 'size') m = e.size === a.v;
     else if (a.v === 'open' || a.v === 'closed') m = e.type === 'door' && e.open === (a.v === 'open');
     else if (a.v === 'on' || a.v === 'off') m = e.type === 'lamp' && !!e.on === (a.v === 'on');
@@ -346,7 +359,21 @@ export class Brain {
     cand.sort((a, b) => this.dist(a) - this.dist(b));
     if (!cand.length) { if (o.allowEmpty) return []; throw new RobotError(`I can't see any ${np.text.replace(/^(the|a|an|all|every|each|any|some|both) (of )?(the )?/, '')} here.` + (this.w.def.sight ? ' (I only know what my camera has shown me — walls and closed doors hide things, windows don’t.)' : '')); }
     let r;
-    if (np.super) { if (np.super === 'farthest') cand.reverse(); r = cand.slice(0, np.num || 1); }
+    if (np.super) {
+      const ref = np.superRef ? this.resolve(np.superRef, { any: true, contained: true })[0] : null;
+      cand = this.rank(cand, np.super, ref);
+      if (np.super !== 'nearest' && np.super !== 'farthest') this.trace(`Comparing ${cand.length} things two by two to find the ${np.super}`);
+    } else if (np.ord != null) {
+      const from = np.from || 'left', k = from === 'left' || from === 'right' ? ['x', 'y'] : ['y', 'x'], sg = from === 'left' || from === 'north' ? 1 : -1;
+      cand.sort((a, b) => sg * (a[k[0]] - b[k[0]]) || a[k[1]] - b[k[1]]);
+      this.trace(`Ordering: counting from the ${from === 'north' ? 'top' : from === 'south' ? 'bottom' : from}${np.from ? '' : ' (say “from the right” or “second nearest” to count differently)'}`);
+    }
+    if (np.ord != null) {
+      const i = np.ord === -1 ? cand.length - 1 : np.ord === 0 ? Math.floor((cand.length - 1) / 2) : np.ord - 1;
+      if (i >= cand.length) throw new RobotError(`You asked for number ${np.ord}, but I only see ${cand.length}.`);
+      r = [cand[i]];
+    }
+    else if (np.super) r = cand.slice(0, np.num || 1);
     else if (np.num != null) { if (cand.length < np.num && !o.any) throw new RobotError(`You said ${np.num}, but I only see ${cand.length}.`); r = cand.slice(0, np.num); }
     else if (np.quant === 'all' || np.quant === 'both' || np.plural || o.any) r = cand;
     else if (np.quant === 'any' || np.det === 'a' || cand.length === 1) r = [cand[0]];
@@ -594,13 +621,15 @@ export class Brain {
         let objs;
         if (a.np) objs = this.refer(a.np);
         else { if (!r.holding) throw new RobotError("I'm not holding anything to put down."); objs = [r.holding]; }
-        if (a.dest.np && !a.dest.np.pron) {
+        const perObj = a.dest.np && (a.dest.np.adjs || []).some((x) => x.k === 'same'); // "the matching bin": a different place for each thing
+        if (a.dest.np && !a.dest.np.pron && !perObj) {
           const d = this.resolve(a.dest.np, { any: true, allowEmpty: true })[0];
           if (d && d.type === 'bin') objs = objs.filter((o) => o.inBin !== d.id);
           objs = objs.filter((o) => o !== d);
         }
         objs = objs.slice().sort((x, y) => (y.held ? 1 : 0) - (x.held ? 1 : 0));
-        for (const o of objs) { if (!r.holding) await this.reflexes(); await this.pickOne(o); await this.deliver(o, a.dest); }
+        const f0 = c.focus;
+        try { for (const o of objs) { if (!r.holding) await this.reflexes(); await this.pickOne(o); if (perObj) c.focus = o; await this.deliver(o, a.dest); } } finally { c.focus = f0; }
         c.lastEnts = objs.length ? objs : c.lastEnts;
         break;
       }
@@ -687,6 +716,21 @@ export class Brain {
         break;
       }
       case 'repeat': for (let i = 0; i < Math.min(a.n, 20); i++) await this.runList(a.body); break;
+      case 'foreach': {
+        let todo = this.resolve(a.np, { any: true });
+        this.trace(`For each: ${todo.length} thing${todo.length === 1 ? '' : 's'} to go through, nearest first`);
+        const f0 = c.focus;
+        try {
+          while (todo.length) {
+            todo.sort((x, y) => this.dist(x) - this.dist(y));
+            const e = todo.shift();
+            if (!this.w.ents.includes(e)) continue;
+            c.focus = e; c.lastEnts = [e];
+            await this.runList(a.body);
+          }
+        } finally { c.focus = f0; }
+        break;
+      }
       case 'macro': this.stats.macroUsed = true; await this.runList(a.body); break;
       case 'define':
         c.macros[a.name] = a.body; this.stats.taught++;
@@ -726,6 +770,25 @@ export class Brain {
       v = refs.some((e) => (cd.rel.prep === 'on' ? e.x === this.r.x && e.y === this.r.y && !e.inBin && !e.held : this.related(cd.rel.prep, this.r, e)));
       return cd.neg ? !v : v;
     }
+    if (cd.kind === 'count') {
+      const get = (np) => this.resolve(np, { any: true, allowEmpty: true }).length;
+      const na = get(cd.a), nb = cd.n ?? get(cd.b);
+      cd.seen = [na, nb];
+      v = { '<': na < nb, '>': na > nb, '<=': na <= nb, '>=': na >= nb }[cd.op];
+      this.trace(`Counting: ${na} ${cd.op} ${nb} → ${v}`);
+      return cd.neg ? !v : v;
+    }
+    if (cd.kind === 'cmp') {
+      const A = this.resolve(cd.a, { any: true, allowEmpty: true, contained: true }), B = this.resolve(cd.b, { any: true, allowEmpty: true, contained: true });
+      const ref = cd.ref ? this.resolve(cd.ref, { any: true, allowEmpty: true, contained: true })[0] : null;
+      cd.pair = [A[0], B[0]];
+      if (!A.length || !B.length) return !!cd.neg;
+      const ma = this.metric(A[0], cd.key, ref), mb = this.metric(B[0], cd.key, ref);
+      cd.same = ma === mb;
+      v = ['nearest', 'lightest', 'smallest'].includes(cd.key) ? ma < mb : ma > mb;
+      this.ctx.lastEnts = [A[0]];
+      return cd.neg ? !v : v;
+    }
     const ents = this.resolve(cd.np, { any: true, allowEmpty: true, contained: true });
     if (cd.kind === 'holding') { const h = ents.find((e) => e.held && e.holder === this.r); v = !!h; if (h) this.ctx.lastEnts = [h]; }
     else if (cd.kind === 'exists') { v = ents.length > 0; if (v) this.ctx.lastEnts = ents; }
@@ -753,6 +816,15 @@ export class Brain {
         return this.speak(ents.length === 1 ? `It is ${ents[0].color || 'plain metal'}.` : `I see ${ents.length}: ${ents.map((e) => e.color || 'plain').join(', ')}.`);
       }
       case 'exists': { const ents = all(a.np); if (ents.length) this.ctx.lastEnts = ents; return this.speak(ents.length ? `Yes — I see ${this.listing(ents)}.` : `No, I don't see any ${noun(a.np)}.`); }
+      case 'abs': return this.speak("I can't measure weight or size — I have no scale and no ruler. But I can compare two things: ask “is the red crate heavier than the blue one?” or for “the heaviest crate”.");
+      case 'cond': {
+        const cd = a.cond, v = this.evalCond(cd);
+        if (cd.kind === 'count') return this.speak(`${v ? 'Yes' : 'No'} — I count ${cd.seen[0]} and ${cd.seen[1]}.`);
+        if (!cd.pair[0] || !cd.pair[1]) return this.speak("I can't see both of them, so I can't compare.");
+        // answer in the player's own words: two look-alike crates would both be “the yellow crate”
+        if (cd.same) return this.speak(`No — ${cd.a.text} and ${cd.b.text} are the same.`);
+        return this.speak(`${v ? 'Yes' : 'No'} — ${v ? cd.a.text : cd.b.text} is ${cd.word} than ${v ? cd.b.text : cd.a.text}.`);
+      }
       case 'holdq': return this.speak(all(a.np).some((e) => e.held) ? 'Yes.' : r.holding ? `No, I'm holding ${this.desc(r.holding)}.` : "No, my gripper is empty.");
       case 'is': {
         const ents = all(a.np);

@@ -35,6 +35,10 @@ const SOLUTIONS = {
   blip: [['Blip, pick up red ball', 'Blip, put it in bin'], ['tell Blip to pick up the red ball', 'blip, put it in bin']],
   grump: [['tell Grump: don\'t press the button', 'go to the green pad'], ['grump, close the door', 'go to the green pad']],
   echo: [['tell Echo to open the door', 'go to the green pad']],
+  rank: [['put the second ball and the last ball in the bin'], ['put the second ball from the left in the bin', 'put the rightmost ball in the bin'], ['put the fourth ball from the right and the first ball from the right in the bin']],
+  heavy: [['put the heaviest crate on the green pad'], ['take the heaviest crate to the green pad']],
+  vote: [['if there are more red balls than blue balls, go to the red pad, otherwise go to the blue pad'], ['if there are fewer red balls than blue ones, go to the blue pad, otherwise go to the red pad']],
+  each: [['for each crate, put it on the matching pad'], ['put each crate on the pad of the same color'], ['put every crate on the matching pad'], ['for each crate: pick it up and put it on the same colored pad']],
   paint: [['piant all the craets blue'], ['paint the nearest crate blue', 'paint the other ones blue']],
 };
 async function play(level, cmds, verbose) {
@@ -93,6 +97,26 @@ const checks = [
   [['open the door, then paint both crates white'], (w) => w.byKey('c').color === 'white' && w.byKey('k').color === 'white'],
   [['go to the door'], (w, b, log) => true],
   [['go to the pad'], (w, b, log) => log.at(-1).includes('[error]')],
+  // ordinals, comparisons, for each
+  [['is the yellow crate heavier than the red crate?'], (w, b, log) => log.at(-1).includes('Yes')],
+  [['is the red crate heavier than the yellow crate?'], (w, b, log) => log.at(-1).includes('No')],
+  [['how heavy is the yellow crate?'], (w, b, log) => log.at(-1).includes("can't measure")],
+  [['pick up the heavy crate'], (w, b, log) => log.at(-1).includes("can't measure") && !w.robot.holding],
+  [['pick up the last ball', 'what are you holding?'], (w, b, log) => log.at(-1).includes('red ball')],
+  [['pick up the second ball', 'what are you holding?'], (w, b, log) => log.at(-1).includes('blue big ball')],
+  [['pick up the first ball from the bottom'], (w) => w.robot.holding && w.robot.holding.color === 'red'],
+  [['pick up the fourth ball'], (w, b, log) => log.at(-1).includes('only see 3')],
+  [['are there more red balls than blue balls?'], (w, b, log) => log.at(-1).includes('Yes') && log.at(-1).includes('2 and 1')],
+  [['are there fewer red balls than blue ones?'], (w, b, log) => log.at(-1).includes('No')],
+  [['if there are more than 2 balls, paint the bin green'], (w) => w.byKey('n').color === 'green'],
+  [['if there are more than 3 balls, paint the bin green'], (w) => w.byKey('n').color === null],
+  [['for each ball, put it in the bin'], (w) => w.byKey('n').contents.length === 3],
+  [['for each red ball: pick it up, put it in the bin'], (w) => w.byKey('n').contents.length === 2],
+  [['paint the ball farthest from the lamp yellow'], (w) => w.ents.find((e) => e.type === 'ball' && e.x === 4 && e.y === 5).color === 'yellow'],
+  [['which ball is the biggest?'], (w, b, log) => log.at(-1).toLowerCase().includes('blue')],
+  [['pick up the bigger ball', 'what are you holding?'], (w, b, log) => log.at(-1).includes('blue big ball')],
+  [['if the blue ball is closer than the yellow crate, go to it'], (w) => Math.abs(w.robot.x - 1) + Math.abs(w.robot.y - 3) === 1],
+  [['open the door', 'pick up the red crate', 'put it on the purple pad'], (w) => w.byKey('k').x === w.byKey('p').x && w.byKey('k').y === w.byKey('p').y],
 ];
 for (const [cmds, fn] of checks) {
   const { w, b, log } = await play(sb, cmds);
@@ -113,6 +137,9 @@ for (const [cmds, fn] of checks) {
   ok(!haul.goal(r3b.w, r3b.b.stats), 'long haul must need both batteries');
   const r3c = await play(haul, ['whenever your energy is below 20, charge', 'put all the balls in the bin']);
   ok(!haul.goal(r3c.w, r3c.b.stats), 'long haul: charging too late should fail');
+  // ordinals need the Comparator: missions before it refuse them
+  const r5 = await play(LEVELS.find((l) => l.id === 'all'), ['put the second ball in the bin']);
+  ok(/no Comparator/.test(r5.log.at(-1)), 'ordinal without the Comparator: ' + r5.log.at(-1));
   const r4 = await play(LEVELS.at(-1), ['dance', 'dance', 'dance', 'dance']);
   ok(r4.w.robot.energy === 10 && /Not enough energy/.test(r4.log.at(-1)), 'unaffordable action refused: ' + r4.log.at(-1));
 }
