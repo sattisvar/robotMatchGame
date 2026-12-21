@@ -35,7 +35,7 @@ const SOLUTIONS = {
   blip: [['Blip, pick up red ball', 'Blip, put it in bin'], ['tell Blip to pick up the red ball', 'blip, put it in bin']],
   grump: [['tell Grump: don\'t press the button', 'go to the green pad'], ['grump, close the door', 'go to the green pad']],
   echo: [['tell Echo to open the door', 'go to the green pad']],
-  rank: [['put the second ball and the last ball in the bin'], ['put the second ball from the left in the bin', 'put the rightmost ball in the bin'], ['put the fourth ball from the right and the first ball from the right in the bin']],
+  rank: [['put the second ball and the third ball in the bin'], ['put the second ball in the bin', 'put the second ball in the bin'], ['put the third ball in the bin then put the second ball in the bin'], ['put the second ball from the left in the bin', 'put the third ball from the right in the bin']],
   heavy: [['put the heaviest crate on the green pad'], ['take the heaviest crate to the green pad']],
   vote: [['if there are more red balls than blue balls, go to the red pad, otherwise go to the blue pad'], ['if there are fewer red balls than blue ones, go to the blue pad, otherwise go to the red pad']],
   each: [['for each crate, put it on the matching pad'], ['put each crate on the pad of the same color'], ['put every crate on the matching pad'], ['for each crate: pick it up and put it on the same colored pad']],
@@ -137,6 +137,14 @@ for (const [cmds, fn] of checks) {
   ok(!haul.goal(r3b.w, r3b.b.stats), 'long haul must need both batteries');
   const r3c = await play(haul, ['whenever your energy is below 20, charge', 'put all the balls in the bin']);
   ok(!haul.goal(r3c.w, r3c.b.stats), 'long haul: charging too late should fail');
+  // "every second ball": recount after each one, so everything but the first ends up in the bin
+  const rk = LEVELS.find((l) => l.id === 'rank');
+  const r6 = await play(rk, ['put every second ball in the bin']);
+  ok(['b', 'c', 'd', 'e'].every((k) => r6.w.byKey(k).inBin) && !r6.w.byKey('a').inBin, 'every second ball: ' + r6.log.join(' / '));
+  const r7 = await play(rk, ['put the second ball in the bin', 'put the third ball in the bin']);
+  ok(!rk.goal(r7.w, r7.b.stats) && r7.w.byKey('d').inBin, 'after the second ball is gone the old fourth is the third');
+  const r8 = await play(rk, ['put every last ball in the bin']);
+  ok(['a', 'b', 'c', 'd', 'e'].every((k) => r8.w.byKey(k).inBin), 'every last ball empties the row');
   // ordinals need the Comparator: missions before it refuse them
   const r5 = await play(LEVELS.find((l) => l.id === 'all'), ['put the second ball in the bin']);
   ok(/no Comparator/.test(r5.log.at(-1)), 'ordinal without the Comparator: ' + r5.log.at(-1));

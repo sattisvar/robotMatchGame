@@ -370,7 +370,7 @@ export class Brain {
     }
     if (np.ord != null) {
       const i = np.ord === -1 ? cand.length - 1 : np.ord === 0 ? Math.floor((cand.length - 1) / 2) : np.ord - 1;
-      if (i >= cand.length) throw new RobotError(`You asked for number ${np.ord}, but I only see ${cand.length}.`);
+      if (i >= cand.length) { if (o.allowEmpty) return []; throw new RobotError(`You asked for number ${np.ord}, but I only see ${cand.length}.`); }
       r = [cand[i]];
     }
     else if (np.super) r = cand.slice(0, np.num || 1);
@@ -551,6 +551,20 @@ export class Brain {
   async exec(a) {
     const w = this.w, r = this.r, c = this.ctx;
     this.alive();
+    // "every second ball": take the second one, count again, take the new second one… until there is no second one left
+    if (a.np && a.np.quant === 'all' && a.np.ord != null && a.act !== 'foreach' && a.act !== 'query') {
+      const one = { ...a.np, quant: null, plural: false };
+      this.trace(`“${a.np.text}”: I recount after each one, so the next in line moves up`);
+      let prev = null, n = 0;
+      for (let i = 0; i < 20; i++) {
+        const got = this.resolve(one, { any: true, allowEmpty: true });
+        if (!got.length || got[0] === prev) break;
+        prev = got[0]; n++;
+        await this.exec({ ...a, np: one });
+      }
+      if (!n) throw new RobotError(`I can't see enough of them for “${a.np.text}”.`);
+      return;
+    }
     if (a.act !== 'rule' && a.act !== 'forget' && a.act !== 'forbid') await this.reflexes();
     if (w.dark() && SIGHT.has(a.act) && !(a.np && a.np.type === 'lamp')) throw new RobotError('It’s too dark to see that — the lamp is off. (I can still find the lamp itself.)');
     for (const f of c.forbids) {

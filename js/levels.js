@@ -312,13 +312,13 @@ export const LEVELS = [
   },
   {
     id: 'rank', title: 'Second From the Left', part: ['rank'], par: 1,
-    brief: 'Five identical balls — no colour to tell them apart. Two are faulty: the second one from the left, and the last one. The Comparator lets Bolt count in order: “the second ball”, “the last ball”, “the third from the right”, “the middle one”. Bin the two faulty balls and leave the others alone.',
-    goalText: 'Only the 2nd ball from the left and the last one in the bin',
-    hints: ['put the second ball and the last ball in the bin', 'where is the middle ball?', 'go to the third ball from the right', 'pick up the leftmost ball'],
-    sol: ['put the second ball and the last ball in the bin'],
+    brief: 'Five identical balls — no colour to tell them apart. Two are faulty: the second and the third from the left. The Comparator lets Bolt count in order: “the second ball”, “the last ball”, “the third from the right”, “the middle one”. Careful: Bolt counts again every time — once the second ball is gone, the third one has become the new second. Bin the two faulty balls and leave the others alone.',
+    goalText: 'Only the 2nd and 3rd balls from the left in the bin',
+    hints: ['put the second ball and the third ball in the bin', 'put the second ball in the bin', 'where is the middle ball?', 'go to the third ball from the right', 'pick up the leftmost ball'],
+    sol: ['put the second ball and the third ball in the bin'],
     map: ['...........', '.a.b.c.d.e.', '...........', '.....n.....', '.....R.....'], dir: 0,
     legend: { a: ball('red'), b: ball('red'), c: ball('red'), d: ball('red'), e: ball('red'), n: BIN },
-    goal: (w) => inBin(w, 'b') && inBin(w, 'e') && !['a', 'c', 'd'].some((k) => { const o = w.byKey(k); return o.inBin || o.held; }),
+    goal: (w) => inBin(w, 'b') && inBin(w, 'c') && !['a', 'd', 'e'].some((k) => { const o = w.byKey(k); return o.inBin || o.held; }),
   },
   {
     id: 'heavy', title: 'Heavyweight', part: [], par: 1,
