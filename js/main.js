@@ -55,6 +55,7 @@ function load(i) {
   for (const h of helpers) if (h.toLowerCase() === botName().toLowerCase()) alias[h] = SPARE.find((s) => !helpers.includes(s));
   world = new World({ ...level, alias });
   for (const p of availableParts()) if (!level.part.includes(p)) world.parts.add(p);
+  world.update(); // first look: what the camera sees from the start is known right away
   world.robot.name = botName();
   const helper = (b) => (b && b !== world.robot ? b.name : null);
   brain = boot(world, {

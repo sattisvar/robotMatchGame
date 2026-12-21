@@ -63,6 +63,8 @@ export class World {
   solid(e) { return !(FLAT.has(e.type) || (e.type === 'door' && e.open) || e.held || e.inBin); }
   at(x, y) { return this.ents.filter((e) => e.x === x && e.y === y && !e.held && !e.inBin); }
   all() { return [this.robot, ...this.others]; }
+  // a radio senses every robot within its range, walls or not
+  hears(r, t) { return r !== t && r.parts.has('radio') && Math.max(Math.abs(t.x - r.x), Math.abs(t.y - r.y)) <= this.radioRange; }
   bot(name) { return this.all().find((b) => b.name.toLowerCase() === String(name).toLowerCase()); }
   occupied(x, y) { return this.all().some((b) => b.x === x && b.y === y) || this.at(x, y).some((e) => this.solid(e)); }
   // doors that depend on switches or pressure plates follow them; a door never closes on someone
@@ -861,7 +863,8 @@ export class Brain {
         const ents = w.ents.filter((e) => refs.some((x) => this.related(a.prep, e, x)));
         return this.speak(ents.length ? `I see ${this.listing(ents)} there.` : 'Nothing.');
       }
-      case 'see': this.need('camera', "I can't see a thing"); return this.speak(`I see ${this.listing(w.ents.filter((e) => !e.inBin && (!w.def.sight || w.sees(r, e.x, e.y)))) || 'nothing'}${((bots) => (bots.length ? ' — and ' + bots.map((b) => b.name).join(' and ') : ''))(w.all().filter((b) => b !== r && (!w.def.sight || w.sees(r, b.x, b.y))))}.`);
+      case 'see': this.need('camera', "I can't see a thing"); return this.speak(`I see ${this.listing(w.ents.filter((e) => !e.inBin && (!w.def.sight || w.sees(r, e.x, e.y)))) || 'nothing'}${((bots) => (bots.length ? ' — and ' + bots.map((b) => b.name).join(' and ') : ''))(w.all().filter((b) => b !== r && (!w.def.sight || w.sees(r, b.x, b.y))))}.${((bots) => (bots.length ? ` I can't see ${bots.map((b) => b.name).join(' or ')}, but my radio picks ${bots.length > 1 ? 'them' : 'it'} up.` : ''))(w.all().filter((b) => b !== r && w.def.sight && !w.sees(r, b.x, b.y) && w.hears(r, b)))}`);
+      case 'hear': { this.need('radio', "I can't sense other robots"); const bots = w.others.filter((b) => w.hears(r, b)), far = w.others.filter((b) => !w.hears(r, b)); return this.speak(bots.length ? `My radio picks up ${bots.map((b) => `${b.name} (${Math.max(Math.abs(b.x - r.x), Math.abs(b.y - r.y))} tiles away)`).join(' and ')}.${far.length ? ' Others may be out of range.' : ''}` : 'My radio is silent — no robot in range.'); }
       case 'holding': return this.speak(r.holding ? `I'm holding ${this.desc(r.holding)}.` : 'My gripper is empty.');
       case 'who': return this.speak(`I'm ${this.name}, a robot built from ${r.parts.size} part${r.parts.size === 1 ? '' : 's'}. I understand language with hand-made rules — no neural network inside!`);
       case 'energy': return this.speak(r.energy == null ? "I'm plugged into the wall here — unlimited energy." : `I have ${r.energy - COST.speak} of ${MAX_ENERGY} kWh left${r.energy - COST.speak < 30 ? ' — I should charge soon!' : '.'}`);

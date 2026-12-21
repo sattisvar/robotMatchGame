@@ -170,6 +170,7 @@ const PHRASES = [
   ['what do you see', 'WH', 'see'], ['what can you see', 'WH', 'see'], ['look around', 'WH', 'see'],
   ['what are you holding', 'WH', 'holding'], ['what are you carrying', 'WH', 'holding'], ['what do you have', 'WH', 'holding'],
   ['who are you', 'WH', 'who'], ['what are you', 'WH', 'who'], ['what is your name', 'WH', 'who'],
+  ['who is there', 'WH', 'hear'], ['who is around', 'WH', 'hear'], ['who can you hear', 'WH', 'hear'], ['who do you hear', 'WH', 'hear'], ['who else is here', 'WH', 'hear'], ['who is on the radio', 'WH', 'hear'], ['who is in range', 'WH', 'hear'],
   ['what can you do', 'WH', 'help'], ['where are you', 'WH', 'whereami'],
   ['can you see', 'WH', 'seeq'], ['do you see', 'WH', 'seeq'], ['are you holding', 'WH', 'holdq'], ['do you have', 'WH', 'holdq'],
   ['is there', 'WH', 'seeq'], ['are there', 'WH', 'seeq'],
