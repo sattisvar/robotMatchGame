@@ -43,9 +43,26 @@ jobs:
           TAG: ${{ github.event.release.tag_name }}
         run: gh release upload "$TAG" dist/robotmatch-crazygames.zip --clobber
 
-  pages:
+  # The site package is built and uploaded in one job and deployed in the next:
+  # deploying in the same job as the upload can ask for the package before
+  # GitHub lists it, which fails the deploy.
+  site:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Build the site with version-stamped addresses
+        run: node tools/build-pages.mjs "$GITHUB_SHA"
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist/pages
+
+  pages:
+    needs: site
     runs-on: ubuntu-latest
     permissions:
       pages: write
@@ -57,14 +74,5 @@ jobs:
       group: pages
       cancel-in-progress: true
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - name: Build the site with version-stamped addresses
-        run: node tools/build-pages.mjs "$GITHUB_SHA"
-      - uses: actions/upload-pages-artifact@v3
-        with:
-          path: dist/pages
       - id: deploy
         uses: actions/deploy-pages@v4
