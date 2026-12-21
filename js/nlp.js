@@ -46,6 +46,7 @@ add('battery cell', 'NOUN', 'battery');
 add('bin basket bucket trash container', 'NOUN', 'bin');
 add('button switch', 'NOUN', 'button');
 add('door gate', 'NOUN', 'door');
+add('lift elevator', 'NOUN', 'lift');
 add('lamp light lantern bulb', 'NOUN', 'lamp');
 add('pad mat platform marker zone spot', 'NOUN', 'pad');
 add('plate', 'NOUN', 'plate');

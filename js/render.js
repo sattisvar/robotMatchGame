@@ -44,15 +44,26 @@ export class View {
     c.addEventListener('pointerup', () => { drag = null; });
     c.addEventListener('wheel', (e) => { e.preventDefault(); this.orbit.dist = Math.min(26, Math.max(5, this.orbit.dist + e.deltaY * 0.01)); }, { passive: false });
   }
-  pos(x, y) { return new THREE.Vector3(x - this.world.w / 2 + 0.5, 0, y - this.world.h / 2 + 0.5); }
+  // rows past the ground floor belong to the mezzanine: same place on the map, one storey up
+  pos(x, y) { const gh = this.world.gh, up = y > gh; return new THREE.Vector3(x - this.world.w / 2 + 0.5, up ? ELEV : 0, (up ? y - gh - 1 : y) - gh / 2 + 0.5); }
 
   load(world) {
     this.world = world; this.dead = false;
     this.root.clear();
     this.ents = new Map();
-    const w = world.w, h = world.h;
+    const w = world.w, h = world.gh;
     this.root.add(box(w + 0.5, 0.3, h + 0.5, mat(0x2b3150), 0, -0.2, 0));
     const tA = mat(0xcfd6ea), tB = mat(0xbcc5de);
+    // mezzanine: see-through deck on posts, so robots underneath stay visible
+    if (world.h > h) {
+      const deck = mat(0x7fd3ff, { transparent: true, opacity: 0.38, roughness: 0.2, metalness: 0.3 }), rim = mat(0x39406a), up = (x, y) => y > h && y < world.h && x >= 0 && x < w && !world.walls.has(x + ',' + y);
+      for (let x = 0; x < w; x++) for (let y = h + 1; y < world.h; y++) {
+        if (!up(x, y) || (world.lift && x === world.lift.u.x && y === world.lift.u.y)) continue;
+        const p = this.pos(x, y), t = box(0.98, 0.08, 0.98, deck, p.x, ELEV - 0.05, p.z); t.castShadow = false; this.root.add(t);
+        for (const [dx, dy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) if (!up(x + dx, y) && !up(x, y + dy) && !up(x + dx, y + dy)) this.root.add(box(0.1, ELEV - 0.1, 0.1, rim, p.x + dx * 0.44, (ELEV - 0.1) / 2, p.z + dy * 0.44));
+      }
+      if (world.lift) { const p = this.pos(world.lift.g.x, world.lift.g.y); for (const [dx, dy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) this.root.add(box(0.06, ELEV + 0.5, 0.06, mat(0xf2c037), p.x + dx * 0.47, (ELEV + 0.5) / 2, p.z + dy * 0.47)); }
+    }
     for (let x = 0; x < w; x++) for (let y = 0; y < h; y++) {
       const p = this.pos(x, y);
       if (world.walls.has(x + ',' + y)) this.root.add(box(1, 0.9, 1, mat(0x4a5280), p.x, 0.45, p.z));
@@ -98,6 +109,7 @@ export class View {
         if (e.vert) g.rotation.y = Math.PI / 2;
         break;
       }
+      case 'lift': { const top = box(0.92, 0.1, 0.92, mat(0xf2c037), 0, 0.03, 0); top.castShadow = false; g.add(top, box(0.94, 0.04, 0.14, mat(0x20232f), 0, 0.07, 0.3), box(0.94, 0.04, 0.14, mat(0x20232f), 0, 0.07, -0.3)); break; }
       case 'button': g.add(cyl(0.3, 0.34, 0.08, mat(0x555b75), 0, 0.04, 0), cyl(0.2, 0.2, 0.1, cm, 0, 0.11, 0)); break;
       case 'door': {
         const pm = mat(0x6b7299);
@@ -178,7 +190,7 @@ export class View {
     for (const bt of this.bots) {
     const r = bt.r, R = bt.g, { body, P } = R.userData, main = bt === this.bots[0];
     // name tag: shown when Bolt sees the robot, or senses it by radio
-    if (bt.tag) { bt.tag.visible = w.hears(w.robot, r) || (w.robot.parts.has('camera') && (!w.def.sight || w.sees(w.robot, r.x, r.y))); bt.tag.position.set(R.position.x, 1.75, R.position.z); }
+    if (bt.tag) { bt.tag.visible = w.hears(w.robot, r) || (w.robot.parts.has('camera') && (!w.def.sight || w.sees(w.robot, r.x, r.y))); bt.tag.position.set(R.position.x, R.position.y + 1.75, R.position.z); }
     R.position.lerp(this.pos(r.x, r.y), k);
     let target = -r.dir * Math.PI / 2, d = target - R.rotation.y;
     d = Math.atan2(Math.sin(d), Math.cos(d));
@@ -202,10 +214,10 @@ export class View {
       if (w.def.sight) g.visible = w.robot.known.has(e.id);
       let tp = this.pos(e.x, e.y), ts = 1;
       if (e.held) { const hb = this.bots.find((b) => b.r === e.holder) || this.bots[0], R = hb.g, lift = hb.lift || 0; tp = R.position.clone().add(new THREE.Vector3(0.46, 0.5 + lift * 1.4, -0.66).multiplyScalar(R.scale.x / 1.4).applyAxisAngle(new THREE.Vector3(0, 1, 0), R.rotation.y)); ts = 0.6; }
-      else if (e.inBin) { tp.y = 0.15; ts = 0.45; }
+      else if (e.inBin) { tp.y += 0.15; ts = 0.45; }
       g.position.lerp(tp, e.held ? Math.min(1, k * 2.5) : k);
       g.scale.setScalar(g.scale.x + (ts - g.scale.x) * k);
-      if (e.type !== 'battery' && e.type !== 'bin' && e.type !== 'door' && e.type !== 'lamp' && e.type !== 'plant' && e.type !== 'window') g.userData.cm.color.lerp(new THREE.Color(HEX[e.color] ?? 0x9aa0b4), k);
+      if (e.type !== 'battery' && e.type !== 'bin' && e.type !== 'door' && e.type !== 'lamp' && e.type !== 'plant' && e.type !== 'window' && e.type !== 'lift') g.userData.cm.color.lerp(new THREE.Color(HEX[e.color] ?? 0x9aa0b4), k);
       if (e.type === 'battery') g.userData.cm.color.lerp(new THREE.Color(e.empty ? 0x5b6072 : 0x1f9d55), k);
       if (e.type === 'bin' && e.color) g.userData.cm.color.lerp(new THREE.Color(HEX[e.color]), k);
       if (e.type === 'plate') { const p = g.userData.top; p.position.y += ((e.pressed ? 0.025 : 0.05) - p.position.y) * k; g.userData.cm.emissive.copy(g.userData.cm.color); g.userData.cm.emissiveIntensity = e.pressed ? 0.7 : 0.05; }
@@ -219,6 +231,7 @@ export class View {
   }
 }
 
+const ELEV = 1.9;
 function nameTag(name) {
   const c = document.createElement('canvas'); c.width = 256; c.height = 64;
   const x = c.getContext('2d');

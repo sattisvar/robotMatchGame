@@ -279,6 +279,18 @@ ok([1, 2, 3].every((n) => docWin('steps', n).length > 5), 'Doc reacts to a win')
   r = await play(LEVELS.find((l) => l.sandbox), ['everyone, dance']);
   ok(r.log.join(' ').includes('radio:Screw'), 'everyone reaches the helper in the sandbox');
 }
+// the Mezzanine: two floors joined by a lift whose buttons can't be reached from the lift
+{
+  const lv = LEVELS.find((l) => l.id === 'lift');
+  let r = await play(lv, ['go to the ball']);
+  ok(r.log.at(-1).includes('joined only by the lift') && !r.w.upstairs(r.w.robot), 'lift: no way up without the lift');
+  r = await play(lv, ['go to the lift', 'Screw, press the red button', 'pick up the ball then go to the lift', 'press the blue button', 'go to the lift']);
+  ok(r.w.upstairs(r.w.robot) && !r.w.lift.ent.up && !lv.goal(r.w) && r.log.join(' ').includes('goes down, empty'), 'lift: a robot alone upstairs sends the lift down empty and is stuck');
+  r = await play(lv, ['go to the lift', 'press the red button']);
+  ok(r.w.lift.ent.up && !r.w.upstairs(r.w.robot), 'lift: pressing the up button means leaving the lift, which then goes up empty');
+  r = await play(lv, ['Nail, go to the elevator', 'Screw, press the red button', 'Screw, press the red button']);
+  ok(r.w.upstairs(r.w.bot('nail')) && r.log.at(-1).includes('already up'), 'lift: carries its rider, second press does nothing');
+}
 ok(!parse('flibber the wotsit').ok, 'nonsense rejected');
 console.log(fails ? `${fails} FAILED` : 'ALL PASSED');
 process.exit(fails ? 1 : 0);

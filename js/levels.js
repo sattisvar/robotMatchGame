@@ -339,4 +339,15 @@ export const LEVELS = [
       S: bot('Screw', 0x4dabf7, [...BASE, 'arm', 'sequencer', 'coref', 'logic', 'radio'], 2), N: bot('Nail', 0xf06595, [...BASE, 'arm', 'sequencer', 'coref', 'logic', 'radio'], 2) },
     goal: (w) => w.byKey('n').contents.length === 3,
   },
+  {
+    id: 'lift', title: 'The Mezzanine', part: [], must: ['radio'], par: 6, bonus: true,
+    goalText: 'Bring the ball down into the bin',
+    hints: ['Nail, go to the lift', 'Screw, press the red button', 'Nail, press the blue button', 'go to the lift', 'pick up the ball then go to the lift', 'put the ball in the bin'],
+    sol: ['Nail, go to the lift, Screw, press the red button, Nail, press the blue button', 'go to the lift', 'Screw, press the red button', 'pick up the ball then go to the lift', 'Nail, press the blue button', 'put the ball in the bin'],
+    map: ['.........', '.R.......', '.......n.', '.........', '.S...u...', '...L.....', '.N.......'], dir: 1,
+    upper: ['#########', '#########', '#########', '####...o#', '####....#', '###L...d#', '#########'],
+    legend: { o: ball('red'), n: BIN, L: { type: 'lift', color: null }, u: { type: 'button', color: 'red', lift: 'up' }, d: { type: 'button', color: 'blue', lift: 'down' },
+      S: bot('Screw', 0x4dabf7, [...BASE, 'arm', 'sequencer', 'coref', 'logic', 'radio'], 1), N: bot('Nail', 0xf06595, [...BASE, 'arm', 'sequencer', 'coref', 'logic', 'radio'], 1) },
+    goal: (w) => w.byKey('n').contents.length === 1,
+  },
 ];
