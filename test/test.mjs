@@ -3,6 +3,7 @@ import { parse } from '../js/nlp.js';
 import { World, boot, PARTS } from '../js/sim.js';
 import { LEVELS } from '../js/levels.js';
 import { fragments, clauses, phrases } from '../js/hints.js';
+import { STORY, CHAPTERS, docWin } from '../js/story.js';
 
 let fails = 0;
 const ok = (c, msg) => { if (!c) { fails++; console.log('  FAIL', msg); } };
@@ -236,6 +237,10 @@ for (const [cmds, fn] of checks) {
   r = await play(L('echo'), ['tell Echo to press the button']);
   ok(!r.w.byKey('D').open && r.log.filter((l) => l.includes('*click*')).length === 2, 'stutter: pressed twice: ' + r.log.join(' / '));
 }
+// the story: Doc introduces every mission, in a known chapter
+for (const l of LEVELS) ok(STORY[l.id] && CHAPTERS[STORY[l.id][0]] && STORY[l.id][1].length > 40, 'story text for ' + l.id);
+ok(Object.keys(STORY).every((id) => LEVELS.some((l) => l.id === id)), 'no story text without a mission');
+ok([1, 2, 3].every((n) => docWin('steps', n).length > 5), 'Doc reacts to a win');
 // hint chips: phrases that can be put back together into the suggestion they came from
 {
   const p = phrases('tell Screw to put the ball in the bin and tell Nail to paint the crate blue');

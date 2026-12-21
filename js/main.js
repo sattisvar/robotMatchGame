@@ -4,8 +4,11 @@ import { outline } from './nlp.js';
 import { View } from './render.js';
 import { platform } from './platform.js';
 import { fragments, clauses } from './hints.js';
+import { STORY, CHAPTERS, docWin, docLost } from './story.js';
+import { DOC_IMG } from './doc-image.js';
 
 const $ = (id) => document.getElementById(id);
+const DOC = (cls = 'doc') => `<img class="${cls}" src="${DOC_IMG}" alt="Doc, the inventor" width="256" height="256">`;
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const TAG_COLOR = { BOT: '#4dabf7', VERB: '#ff8a3d', NOUN: '#3dd68c', ADJ: '#60a5fa', SUPER: '#60a5fa', CMPADJ: '#60a5fa', ORD: '#f5c518', EDGE: '#f5c518', MORE: '#f5c518', THAN: '#8b93b8', FOREACH: '#a78bfa', VAR: '#ffe08a', DET: '#8b93b8', QUANT: '#f5c518', NUM: '#f5c518', PREP: '#c084fc', DIR: '#2dd4bf', SEP: '#f472b6', PRON: '#f472b6', LOGIC: '#a78bfa', WH: '#fb7185', COND: '#a78bfa', UNK: '#ff6b6b', MACRO: '#f76b15', NAME: '#f76b15', FILLER: '#5f6788', SOCIAL: '#fb7185', PART: '#ff8a3d', NEG: '#ff6b6b' };
 
@@ -68,7 +71,8 @@ function load(i) {
   view.load(world);
   $('log').innerHTML = ''; $('win').hidden = true; $('levels').hidden = true; $('bubble').hidden = true;
   $('levelbtn').textContent = `${level.sandbox ? '∞' : li + 1 + '/' + (LEVELS.length - 1)} · ${level.title} ▾`;
-  $('mission').innerHTML = `<h3>${esc(level.title)}</h3><p>${esc(nm(level.brief))}</p>`;
+  const [chapter, brief] = STORY[level.id];
+  $('mission').innerHTML = `${DOC()}<div><small class="chapter">${esc(CHAPTERS[chapter])}</small><h3>${esc(level.title)}</h3><p>${esc(nm(brief))}</p></div>`;
   runSig = [];
   renderHints();
   lastParse = null; traces = []; heard = [];
@@ -195,6 +199,7 @@ function win() {
   setPlaying(false); platform.happytime();
   const next = LEVELS[li + 1];
   $('win').innerHTML = `<div class="card"><h2>Mission complete!</h2><div class="stars">${'★'.repeat(stars)}<i>${'★'.repeat(3 - stars)}</i></div>
+    <p class="docsays">${DOC('doc small')}<span>“${esc(nm(docWin(level.id, stars)))}”</span></p>
     <p>${n} instruction${n === 1 ? '' : 's'} (par ${level.par}). ${esc(tip)}</p>
     <p class="gain">${gain ? `<b>+${gain} ${COIN}</b> for ${why} · you have ${save.coins} ${COIN}` : esc(why)}</p>
     ${next ? `<p>Next: <b>${esc(next.title)}</b>${next.part.length ? ' — new part: ' + next.part.map((p) => PARTS[p].icon + ' ' + PARTS[p].name).join(' + ') : ''}</p>` : ''}
@@ -209,7 +214,7 @@ async function nextMission() {
 }
 function shutdown() {
   view.dead = true; setPlaying(false);
-  $('win').innerHTML = `<div class="card"><h2>🪫 Out of energy</h2><p>${esc(botName())} ran its battery down to zero and shut off. Plan a charge before the tank is empty — a step costs ${COST.step} kWh, lifting ${COST.pick}–${COST.pickCrate}, painting ${COST.paint}.</p><button class="primary" id="again">↺ Try again</button></div>`;
+  $('win').innerHTML = `<div class="card"><h2>🪫 Out of energy</h2><p class="docsays">${DOC('doc small')}<span>“${esc(docLost(level.id))}”</span></p><p>${esc(botName())} ran its battery down to zero and shut off. Plan a charge before the tank is empty — a step costs ${COST.step} kWh, lifting ${COST.pick}–${COST.pickCrate}, painting ${COST.paint}.</p><button class="primary" id="again">↺ Try again</button></div>`;
   $('win').hidden = false;
 }
 function showLevels() {
