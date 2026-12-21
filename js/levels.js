@@ -340,10 +340,10 @@ export const LEVELS = [
     goal: (w) => w.byKey('n').contents.length === 3,
   },
   {
-    id: 'lift', title: 'The Mezzanine', part: [], must: ['radio'], par: 3, bonus: true,
+    id: 'lift', title: 'The Mezzanine', part: [], must: ['radio'], par: 4, bonus: true,
     goalText: 'Bring the ball down into the bin',
     hints: ['Nail, go to the lift', 'Screw, press the red button', 'Nail, press the blue button', 'Bolt, go to the lift', 'pick up the ball then go to the lift', 'put the ball in the bin'],
-    sol: ['Nail, go to the lift, Screw, press the red button, Nail, press the blue button, Bolt, go to the lift', 'Screw, press the red button, Bolt, pick up the ball then go to the lift', 'Nail, press the blue button, Bolt, put the ball in the bin'],
+    sol: ['Nail, go to the lift, Screw, press the red button, Nail, press the blue button, Bolt, go to the lift, Screw, press the red button, Bolt, pick up the ball then go to the lift, Nail, press the blue button, Bolt, put the ball in the bin'],
     map: ['.........', '.R.......', '.......n.', '.........', '.S...u...', '...L.....', '.N.......'], dir: 1,
     upper: ['#########', '#########', '#########', '####...o#', '####....#', '###L...d#', '#########'],
     legend: { o: ball('red'), n: BIN, L: { type: 'lift', color: null }, u: { type: 'button', color: 'red', lift: 'up' }, d: { type: 'button', color: 'blue', lift: 'down' },
