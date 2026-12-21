@@ -288,6 +288,8 @@ ok([1, 2, 3].every((n) => docWin('steps', n).length > 5), 'Doc reacts to a win')
   ok(r.w.upstairs(r.w.robot) && !r.w.lift.ent.up && !lv.goal(r.w) && r.log.join(' ').includes('goes down, empty'), 'lift: a robot alone upstairs sends the lift down empty and is stuck');
   r = await play(lv, ['go to the lift', 'press the red button']);
   ok(r.w.lift.ent.up && !r.w.upstairs(r.w.robot), 'lift: pressing the up button means leaving the lift, which then goes up empty');
+  r = await play(lv, ['Nail, go to the lift, Screw, press the red button, Nail, press the blue button, Bolt, go to the lift, Screw press the red button, Bolt, pick up the ball, go to the lift, Nail press the blue button, Bolt, put the ball in the bin']);
+  ok(lv.goal(r.w) && r.b.stats.commands === 1, 'lift: one long sentence naming my own robot counts as one instruction, got ' + r.b.stats.commands);
   r = await play(lv, ['Nail, go to the elevator', 'Screw, press the red button', 'Screw, press the red button']);
   ok(r.w.upstairs(r.w.bot('nail')) && r.log.at(-1).includes('already up'), 'lift: carries its rider, second press does nothing');
 }

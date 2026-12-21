@@ -1021,10 +1021,13 @@ export class Brain {
       const again = parse(c.lastCommand, env);
       actions = actions.flatMap((a) => (a.act === 'again' ? again.actions : [a]));
     } else if (!actions.every((a) => a.act === 'define' || a.act === 'query' || a.act === 'social')) c.lastCommand = text;
-    this.stats.commands++;
+    // an order radioed back to me in the middle of my own instruction is still that one instruction
+    if (!this.active) this.stats.commands++;
     if (this.main) this.hooks.beforeRun?.();
     if (this.r.fault) actions = this.glitch(actions);
-    const res = await this.run(actions);
+    this.active = (this.active || 0) + 1;
+    let res;
+    try { res = await this.run(actions); } finally { this.active--; }
     return this.dead ? 'dead' : res;
   }
 }
