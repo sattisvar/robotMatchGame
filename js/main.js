@@ -12,6 +12,10 @@ const DOC = (cls = 'doc') => `<img class="${cls}" src="${DOC_IMG}" alt="Doc, the
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const TAG_COLOR = { BOT: '#4dabf7', VERB: '#ff8a3d', NOUN: '#3dd68c', ADJ: '#60a5fa', SUPER: '#60a5fa', CMPADJ: '#60a5fa', ORD: '#f5c518', EDGE: '#f5c518', MORE: '#f5c518', THAN: '#8b93b8', FOREACH: '#a78bfa', VAR: '#ffe08a', DET: '#8b93b8', QUANT: '#f5c518', NUM: '#f5c518', PREP: '#c084fc', DIR: '#2dd4bf', SEP: '#f472b6', PRON: '#f472b6', LOGIC: '#a78bfa', WH: '#fb7185', COND: '#a78bfa', UNK: '#ff6b6b', MACRO: '#f76b15', NAME: '#f76b15', FILLER: '#5f6788', SOCIAL: '#fb7185', PART: '#ff8a3d', NEG: '#ff6b6b' };
 
+// the bonus show opens once the sandbox is reached, or earlier with 75 stars
+const SB = LEVELS.findIndex((l) => l.sandbox), BONUS_STARS = 75;
+const starSum = () => Object.values(save.stars).reduce((a, b) => a + b, 0);
+const isOpen = (i) => i <= save.done || (!!LEVELS[i].bonus && (save.done >= SB || starSum() >= BONUS_STARS));
 const fresh = () => ({ stars: {}, done: 0, name: '', coins: 20, sols: {}, clues: {} });
 let save = fresh();
 // electrons: earned by solving missions (and by new, different solutions), spent on clues
@@ -71,7 +75,7 @@ function load(i) {
   $('botname').textContent = botName(); $('input').placeholder = `Tell ${botName()} what to do…`;
   view.load(world);
   $('log').innerHTML = ''; $('win').hidden = true; $('levels').hidden = true; $('bubble').hidden = true;
-  $('levelbtn').textContent = `${level.sandbox ? '∞' : li + 1 + '/' + (LEVELS.length - 1)} · ${level.title} ▾`;
+  $('levelbtn').textContent = `${level.sandbox ? '∞' : level.bonus ? '★ Bonus' : li + 1 + '/' + SB} · ${level.title} ▾`;
   const [chapter, brief] = STORY[level.id];
   $('mission').innerHTML = `${DOC()}<div><small class="chapter">${esc(CHAPTERS[chapter])}</small><h3>${esc(level.title)}</h3><p>${esc(nm(brief))}</p></div>`;
   runSig = [];
@@ -219,7 +223,7 @@ function shutdown() {
   $('win').hidden = false;
 }
 function showLevels() {
-  $('levels').innerHTML = `<div class="card"><h2>Missions</h2><div class="lvlgrid">${LEVELS.map((l, i) => `<button data-i="${i}" ${i > save.done ? 'disabled' : ''}>${l.sandbox ? '∞' : i + 1}. ${esc(l.title)}<small>${l.sandbox ? (i > save.done ? '🔒' : 'free play') : save.stars[l.id] ? '★'.repeat(save.stars[l.id]) : i > save.done ? '🔒' : '—'}</small></button>`).join('')}</div><button class="primary" id="closelv">Close</button><button class="wipe" id="wipe">Erase all progress…</button></div>`;
+  $('levels').innerHTML = `<div class="card"><h2>Missions</h2><div class="lvlgrid">${LEVELS.map((l, i) => `<button data-i="${i}" ${isOpen(i) ? '' : 'disabled'}>${l.sandbox ? '∞' : l.bonus ? '★ Bonus' : i + 1}. ${esc(l.title)}<small>${l.sandbox ? (isOpen(i) ? 'free play' : '🔒') : save.stars[l.id] ? '★'.repeat(save.stars[l.id]) : !isOpen(i) ? (l.bonus ? `🔒 finish the missions or reach ${BONUS_STARS} ★` : '🔒') : '—'}</small></button>`).join('')}</div><button class="primary" id="closelv">Close</button><button class="wipe" id="wipe">Erase all progress…</button></div>`;
   $('levels').hidden = false;
 }
 // Wiping the save takes three deliberate steps: a small link, a warning that lists what goes, and typing a word.
@@ -279,7 +283,7 @@ $('nameform').addEventListener('submit', (e) => {
 $('rename').addEventListener('click', () => { if (!busy) askName(); });
 $('levelbtn').addEventListener('click', showLevels);
 $('prev').addEventListener('click', () => { if (!busy && li > 0) load(li - 1); });
-$('next').addEventListener('click', () => { if (!busy && li < save.done && li < LEVELS.length - 1) load(li + 1); });
+$('next').addEventListener('click', () => { if (!busy && li < LEVELS.length - 1 && isOpen(li + 1)) load(li + 1); });
 $('reset').addEventListener('click', () => { if (!busy) load(li); });
 $('speed').addEventListener('click', () => { speed = speed === 1 ? 2 : speed === 2 ? 4 : 1; brain.speed = speed; $('speed').textContent = speed + '×'; });
 document.querySelectorAll('.tabs button').forEach((b) => b.addEventListener('click', () => {
@@ -290,7 +294,7 @@ document.querySelectorAll('.tabs button').forEach((b) => b.addEventListener('cli
 window.__bolt = { submit, load, get world() { return world; }, get brain() { return brain; }, install, get busy() { return busy; } };
 platform.init().then(() => {
   try { save = { ...save, ...JSON.parse(platform.load('bolt-save') || '{}') }; } catch { /* no save yet */ }
-  load(Math.min(save.done, LEVELS.length - 1));
+  load(Math.min(save.done, SB));
   platform.loadingStop();
   if (!('named' in save)) { save.named = true; askName(); }
 });

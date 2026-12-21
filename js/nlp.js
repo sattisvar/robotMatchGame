@@ -251,6 +251,7 @@ export function tokenize(text, env = {}) {
     if (/^[,:]$/.test(t)) return { text: t, word: t, cands: [{ tag: 'SEP', sem: ',' }] };
     if (/^[.;!?]$/.test(t)) return { text: t, word: t, cands: [{ tag: 'SEP', sem: '.' }] };
     if (env.bots && env.bots.includes(t)) return { text: t, word: t, cands: [{ tag: 'BOT', sem: t }] };
+    if (env.bots && env.bots.length && (t === 'everyone' || t === 'everybody')) return { text: t, word: t, cands: [{ tag: 'BOT', sem: 'everyone' }] };
     if (env.robotName && t === env.robotName) return { text: t, word: t, cands: [{ tag: 'FILLER', sem: t }] };
     if (env.macros && env.macros[t]) return { text: t, word: t, cands: [{ tag: 'MACRO', sem: t }] };
     if (env.names && env.names[t] !== undefined) return { text: t, word: t, cands: [{ tag: 'NAME', sem: t }] };

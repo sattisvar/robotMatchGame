@@ -328,4 +328,15 @@ export const LEVELS = [
     legend: { o: ball('red'), b: ball('blue', 'big'), c: { ...crate('yellow'), weight: 12 }, k: crate('red'), l: LAMP, n: BIN, t: PLANT, q: BATT, S: bot('Screw', 0x4dabf7, [...BASE, 'arm', 'sprayer', 'sequencer', 'coref', 'memory', 'radio'], 0), p: pad('purple'), u: { type: 'button', color: 'red', door: 'D' }, D: { type: 'door', color: null, open: false } },
     goal: () => false,
   },
+  {
+    id: 'parade', title: 'The Parade', part: [], must: ['radio'], par: 4, bonus: true, sight: true, radioRange: 5,
+    goalText: 'All three balls in the bin',
+    hints: ['everyone, whenever the door is open,', 'pick up the ball', 'and go through the door', 'and put the ball in the bin', 'Screw, go to the green plate', 'go to the blue plate'],
+    sol: ['everyone, whenever the door is open, pick up the ball and go through the door and put the ball in the bin', 'pick up the ball', 'Screw, go to the green plate', 'go through the door then put the ball in the bin then go to the blue plate'],
+    map: ['#############', '#o..#o..#o..#', '#.S.#.R.#.N.#', '#.g.#.g.#.g.#', '#...#...#...#', '##A###B###C##', '#...........#', '#...........#', '#.....n.....#', '#...........#', '#...........#', '#.....b.....#', '#############'], dir: 2,
+    legend: { o: ball('red'), n: BIN, g: { type: 'plate', color: 'green' }, b: { type: 'plate', color: 'blue' },
+      A: { type: 'door', color: null, open: false, any: ['b'] }, B: { type: 'door', color: null, open: false, any: ['g', 'b'] }, C: { type: 'door', color: null, open: false, any: ['b'] },
+      S: bot('Screw', 0x4dabf7, [...BASE, 'arm', 'sequencer', 'coref', 'logic', 'radio'], 2), N: bot('Nail', 0xf06595, [...BASE, 'arm', 'sequencer', 'coref', 'logic', 'radio'], 2) },
+    goal: (w) => w.byKey('n').contents.length === 3,
+  },
 ];
