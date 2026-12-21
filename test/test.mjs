@@ -289,7 +289,7 @@ ok([1, 2, 3].every((n) => docWin('steps', n).length > 5), 'Doc reacts to a win')
   r = await play(lv, ['go to the lift', 'press the red button']);
   ok(r.w.lift.ent.up && !r.w.upstairs(r.w.robot), 'lift: pressing the up button means leaving the lift, which then goes up empty');
   r = await play(lv, ['Nail, go to the lift, Screw, press the red button, Nail, press the blue button, Bolt, go to the lift, Screw press the red button, Bolt, pick up the ball, go to the lift, Nail press the blue button, Bolt, put the ball in the bin']);
-  ok(lv.goal(r.w) && r.b.stats.commands === 4, 'lift: one typed sentence plus three orders radioed back to my robot = 4 instructions, got ' + r.b.stats.commands);
+  ok(!lv.goal(r.w) && r.log.join(' ').includes("doesn't take orders from me") && !r.w.upstairs(r.w.robot), 'lift: my robot refuses an order relayed by a helper');
   r = await play(lv, ['Nail, go to the elevator', 'Screw, press the red button', 'Screw, press the red button']);
   ok(r.w.upstairs(r.w.bot('nail')) && r.log.at(-1).includes('already up'), 'lift: carries its rider, second press does nothing');
 }

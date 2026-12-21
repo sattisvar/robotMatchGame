@@ -744,6 +744,8 @@ export class Brain {
         const t = w.bot(a.bot);
         if (!t || !t.brain) throw new RobotError(`I don't know a robot called “${a.bot}”.`);
         if (t === r) throw new RobotError("I can't radio myself — just tell me directly.");
+        // access rule: the player's robot takes orders from its operator only, never from another robot
+        if (t === w.robot) throw new RobotError(`${t.name} doesn't take orders from me — only from you. Tell ${t.name} yourself.`);
         const d = Math.max(Math.abs(t.x - r.x), Math.abs(t.y - r.y));
         if (d > w.radioRange) throw new RobotError(`${t.name} is out of radio range (${d} tiles away, my radio reaches ${w.radioRange}). Maybe a robot in between can pass it on.`);
         const msg = a.text.replace(/@sender/g, this.name);
