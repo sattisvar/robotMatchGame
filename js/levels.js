@@ -133,13 +133,13 @@ export const LEVELS = [
   },
   {
     id: 'haul', title: 'Long Haul', part: [], par: 2, energy: 40,
-    brief: 'Four balls in four corners, 40 kWh in the tank, two batteries. One big order will drain Bolt halfway. Give Bolt a standing rule with “whenever …” — it is checked before every action, so Bolt looks after itself while it works.',
+    brief: 'Six balls behind walls, 40 kWh in the tank, two batteries. The detours make this a long haul: one charge is not enough, and one big order will drain Bolt long before the end. Give Bolt a standing rule with “whenever …” — it is checked before every action, so Bolt looks after itself while it works. Charge too late and Bolt never reaches a battery; too early and both are wasted.',
     goalText: 'All balls in the bin — and stay alive',
     hints: ['whenever your energy is below 35, charge', 'put all the balls in the bin', 'forget rules', 'how much energy do you have?'],
     sol: ['whenever your energy is below 35, charge','put all the balls in the bin'],
-    map: ['o.........o', '...........', '..q........', '.....n.....', '........q..', '...........', 'o....R....o'], dir: 0,
+    map: ['o.....#.....o', '.####.#.####.', '......#......', '.q.##...##...', 'o.#...n...#.o', '...##...##.q.', '......#......', '.####.#.####.', 'o.....R.....o'], dir: 0,
     legend: { o: ball('red'), q: BATT, n: BIN },
-    goal: (w) => w.ents.filter((e) => e.type === 'ball').every((e) => e.inBin),
+    goal: (w) => w.robot.energy > 0 && w.ents.filter((e) => e.type === 'ball').every((e) => e.inBin),
   },
   {
     id: 'radio', title: 'Radio Contact', part: ['radio'], par: 2,
