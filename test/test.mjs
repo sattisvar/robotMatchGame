@@ -100,7 +100,7 @@ const checks = [
   [['go to the door'], (w, b, log) => true],
   [['go to the pad'], (w, b, log) => log.at(-1).includes('[error]')],
   // ordinals, comparisons, for each
-  [['what do you see?'], (w, b, log) => !log.at(-1).includes('Screw')],
+  [['what do you see?'], (w, b, log) => log.at(-1).includes('see Screw, but my radio')],
   [['open the door then go through the door', 'go to the purple pad', 'what do you see?'], (w, b, log) => log.at(-1).includes('Screw')],
   // the red crate is behind the wall: nothing to compare until the robot has seen it
   [['is the yellow crate heavier than the red crate?'], (w, b, log) => log.at(-1).includes("can't compare")],
@@ -130,6 +130,8 @@ const checks = [
   [['red is its color'], (w, b, log) => log.at(-1).includes('already means something')],
   [['coco is the color of the lamp'], (w, b, log) => log.at(-1).includes('no colour')],
   [['put the matching ball in the bin'], (w, b, log) => log.at(-1).includes('[error]')],
+  // radio senses robots the camera cannot see
+  [['who is there?'], (w, b, log) => log.at(-1).includes('picks up Screw')],
   [['open the door then go through the door', 'pick up the red crate', 'put it on the purple pad'], (w) => w.byKey('k').x === w.byKey('p').x && w.byKey('k').y === w.byKey('p').y],
 ];
 for (const [cmds, fn] of checks) {

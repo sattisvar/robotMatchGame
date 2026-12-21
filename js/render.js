@@ -74,7 +74,9 @@ export class View {
       if (i) g.scale.setScalar(1.15);
       g.position.copy(this.pos(r.x, r.y)); g.rotation.y = -r.dir * Math.PI / 2;
       this.root.add(g);
-      return { r, g, fx: { name: null, t: 0 } };
+      const tag = i ? nameTag(r.name) : null;
+      if (tag) { tag.visible = false; this.root.add(tag); }
+      return { r, g, tag, fx: { name: null, t: 0 } };
     });
     this.robot = this.bots[0].g;
     this.orbit.dist = Math.max(w * 1.2, h * 1.95) + 2;
@@ -175,6 +177,8 @@ export class View {
     const w = this.world;
     for (const bt of this.bots) {
     const r = bt.r, R = bt.g, { body, P } = R.userData, main = bt === this.bots[0];
+    // name tag: shown when Bolt sees the robot, or senses it by radio
+    if (bt.tag) { bt.tag.visible = w.hears(w.robot, r) || (w.robot.parts.has('camera') && (!w.def.sight || w.sees(w.robot, r.x, r.y))); bt.tag.position.set(R.position.x, 1.75, R.position.z); }
     R.position.lerp(this.pos(r.x, r.y), k);
     let target = -r.dir * Math.PI / 2, d = target - R.rotation.y;
     d = Math.atan2(Math.sin(d), Math.cos(d));
@@ -213,4 +217,17 @@ export class View {
     for (const f of this.fog) f.visible = !w.robot.cells.has(f.userData.key);
     this.renderer.render(this.scene, this.camera);
   }
+}
+
+function nameTag(name) {
+  const c = document.createElement('canvas'); c.width = 256; c.height = 64;
+  const x = c.getContext('2d');
+  x.font = '600 34px system-ui, sans-serif';
+  const tw = Math.min(236, x.measureText(name).width + 44);
+  x.fillStyle = 'rgba(11,14,26,.82)'; x.beginPath(); x.roundRect((256 - tw) / 2, 6, tw, 52, 26); x.fill();
+  x.fillStyle = '#e8ecff'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(name, 128, 34, 220);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthTest: false, transparent: true }));
+  sp.scale.set(1.6, 0.4, 1); sp.renderOrder = 10;
+  return sp;
 }
