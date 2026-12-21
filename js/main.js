@@ -86,12 +86,22 @@ function renderHints() {
     if (tier >= 2) html += sol.map((s, i) => chip(s, 'whole paid')).join('');
     else if (tier === 1) html += clauses(sol, level.id).map((c) => chip(c, 'part paid')).join('');
     html += fragments(level.hints.map(nm), level.id).map((f) => chip(f, 'part')).join('');
-    html += `<span class="shop"><b title="Electrons — earned by solving missions">${COIN} ${save.coins}</b>`
-      + (tier < 1 ? `<button type="button" data-buy="1" ${save.coins < CLUE ? 'disabled' : ''}>💡 Clue · ${CLUE}</button>` : '')
-      + (tier < 2 ? `<button type="button" data-buy="2" ${save.coins < SOLUTION - tier * CLUE ? 'disabled' : ''}>🔑 Solution · ${SOLUTION - tier * CLUE}</button>` : '')
-      + (platform.active ? `<button type="button" data-buy="ad">🎬 Watch an ad · +${AD}</button>` : '') + '</span>';
   }
   $('hints').innerHTML = html; $('hints').scrollTop = 0;
+  renderWallet();
+}
+// Electron chip in the corner of the 3D view; the bulb opens the help menu (clue, solution, ad).
+let helpOpen = false;
+function renderWallet() {
+  const frag = li >= 4 && !level.sandbox, tier = save.clues[level.id] || 0, solCost = SOLUTION - tier * CLUE;
+  const item = (buy, icon, title, text, price, off) => `<button type="button" data-buy="${buy}" ${off ? 'disabled' : ''}><i>${icon}</i><span><b>${title}</b><small>${text}</small></span><em>${price}</em></button>`;
+  const items = (tier < 1 ? item(1, '💡', 'Clue', 'The pieces of a working answer, as chips. The order is up to you.', `${CLUE} ${COIN}`, save.coins < CLUE) : '')
+    + (tier < 2 ? item(2, '🔑', 'Solution', 'A working answer, in order.', `${solCost} ${COIN}`, save.coins < solCost) : '')
+    + (platform.active ? item('ad', '🎬', 'Watch an ad', 'Get free electrons.', `+${AD} ${COIN}`, false) : '');
+  if (!frag || !items) helpOpen = false;
+  $('wallet').innerHTML = `<span class="coins" title="Electrons — earned by solving missions">${COIN} <b>${save.coins}</b></span>`
+    + (frag && items ? `<button type="button" id="helpbtn" class="${helpOpen ? 'on' : ''}" title="Stuck? Buy a clue or the solution" aria-expanded="${helpOpen}">💡</button>` : '')
+    + (helpOpen ? `<div class="helpmenu"><h3>Stuck?</h3>${items}<p>Solve missions to earn electrons. A new, different solution pays again.</p></div>` : '');
 }
 async function buy(what) {
   if (what === 'ad') {
@@ -161,7 +171,12 @@ async function submit(text) {
 }
 function win() {
   won = true;
-  const n = brain.stats.commands, stars = n <= level.par ? 3 : n <= level.par + 2 ? 2 : 1;
+  const n = brain.stats.commands;
+  // the third star is for solving the mission with the part it introduces
+  const idle = (level.must || level.part).filter((m) => !brain.stats.used.has(m));
+  const stars = Math.min(n <= level.par ? 3 : n <= level.par + 2 ? 2 : 1, idle.length ? 2 : 3);
+  const tip = n > level.par ? 'Richer sentences need fewer instructions — try again for 3 stars!'
+    : idle.length ? `Solved without the new ${idle.map((m) => PARTS[m].icon + ' ' + PARTS[m].name).join(' and ')} — the third star is for using ${idle.length > 1 ? 'them' : 'it'}. Try “${PARTS[idle[0]].try}”.` : 'Perfectly phrased.';
   save.stars[level.id] = Math.max(save.stars[level.id] || 0, stars);
   save.done = Math.max(save.done, li + 1);
   // electrons: a first clear pays most; later only a solution with a different structure pays, up to three per mission
@@ -180,7 +195,7 @@ function win() {
   setPlaying(false); platform.happytime();
   const next = LEVELS[li + 1];
   $('win').innerHTML = `<div class="card"><h2>Mission complete!</h2><div class="stars">${'★'.repeat(stars)}<i>${'★'.repeat(3 - stars)}</i></div>
-    <p>${n} instruction${n === 1 ? '' : 's'} (par ${level.par}). ${stars < 3 ? 'Richer sentences need fewer instructions — try again for 3 stars!' : 'Perfectly phrased.'}</p>
+    <p>${n} instruction${n === 1 ? '' : 's'} (par ${level.par}). ${esc(tip)}</p>
     <p class="gain">${gain ? `<b>+${gain} ${COIN}</b> for ${why} · you have ${save.coins} ${COIN}` : esc(why)}</p>
     ${next ? `<p>Next: <b>${esc(next.title)}</b>${next.part.length ? ' — new part: ' + next.part.map((p) => PARTS[p].icon + ' ' + PARTS[p].name).join(' + ') : ''}</p>` : ''}
     <button id="again">↺ Replay</button><button id="keep">Keep playing here</button>${next ? '<button class="primary" id="go">Next mission →</button>' : ''}</div>`;
@@ -222,15 +237,21 @@ $('input').addEventListener('keydown', (e) => {
   if (e.key === 'ArrowUp' && hpos > 0) { $('input').value = history[--hpos]; e.preventDefault(); }
   else if (e.key === 'ArrowDown') { hpos = Math.min(history.length, hpos + 1); $('input').value = history[hpos] || ''; }
 });
+$('clear').addEventListener('click', () => { $('input').value = ''; $('input').focus(); });
 $('hints').addEventListener('click', (e) => {
   const b = e.target.closest('button');
   if (!b) return;
-  if (b.dataset.buy) { buy(b.dataset.buy); return; }
   const inp = $('input'), t = b.textContent;
   // a whole sentence replaces the input; a phrase is added to what is already there
   inp.value = b.classList.contains('whole') ? t : (inp.value.trim() ? inp.value.replace(/\s+$/, '') + (/^[,.?!]/.test(t) ? '' : ' ') : '') + t;
   inp.focus();
 });
+$('wallet').addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  if (b.id === 'helpbtn') { helpOpen = !helpOpen; renderWallet(); } else if (b.dataset.buy && !b.disabled) { helpOpen = false; buy(b.dataset.buy); }
+});
+document.addEventListener('pointerdown', (e) => { if (helpOpen && !e.target.closest('#wallet')) { helpOpen = false; renderWallet(); } });
 $('install').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) install(b.dataset.p); });
 $('shop').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b && !busy) install(b.dataset.p, !world.parts.has(b.dataset.p)); });
 $('win').addEventListener('click', (e) => { if (e.target.id === 'go') nextMission(); else if (e.target.id === 'again') load(li); else if (e.target.id === 'keep') $('win').hidden = true; });
