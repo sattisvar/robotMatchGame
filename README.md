@@ -56,3 +56,12 @@ Every push to `main` runs `tools/build-pages.mjs` in CI and deploys `dist/pages/
 The build adds a version stamp (`?v=<commit>`) to the script and stylesheet addresses, so returning
 players get the new release instead of files cached by their browser.
 One-time repository setting: **Settings → Pages → Source: GitHub Actions**.
+
+## Hints and electrons
+
+From mission 5 on, the suggestion chips are phrases cut from the suggestion sentences (`js/hints.js`),
+to be put together by the player; tapping one adds it to the input. Stuck players can spend
+**electrons**: a clue (the pieces of a working answer) or the full solution (each mission's `sol`
+in `js/levels.js`, which the tests play to make sure it wins). Electrons are earned by clearing a
+mission, and again by clearing it with a structurally different solution (up to three per mission).
+On CrazyGames a rewarded ad also gives electrons.

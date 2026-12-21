@@ -3,12 +3,16 @@ import { LEVELS } from './levels.js';
 import { outline } from './nlp.js';
 import { View } from './render.js';
 import { platform } from './platform.js';
+import { fragments, clauses } from './hints.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const TAG_COLOR = { BOT: '#4dabf7', VERB: '#ff8a3d', NOUN: '#3dd68c', ADJ: '#60a5fa', SUPER: '#60a5fa', DET: '#8b93b8', QUANT: '#f5c518', NUM: '#f5c518', PREP: '#c084fc', DIR: '#2dd4bf', SEP: '#f472b6', PRON: '#f472b6', LOGIC: '#a78bfa', WH: '#fb7185', COND: '#a78bfa', UNK: '#ff6b6b', MACRO: '#f76b15', NAME: '#f76b15', FILLER: '#5f6788', SOCIAL: '#fb7185', PART: '#ff8a3d', NEG: '#ff6b6b' };
 
-let save = { stars: {}, done: 0, name: '' };
+let save = { stars: {}, done: 0, name: '', coins: 20, sols: {}, clues: {} };
+// electrons: earned by solving missions (and by new, different solutions), spent on clues
+const CLUE = 15, SOLUTION = 40, AD = 20, COIN = '⚛';
+let runSig = []; // structure of each instruction of this attempt — two attempts with the same structure are the same solution
 const botName = () => save.name || 'Bolt';
 // mission texts are written with the default name; show the player's own
 // a helper robot that shares the player's robot's name gets a spare name on that mission
@@ -55,7 +59,7 @@ function load(i) {
     tick: (ms) => new Promise((r) => setTimeout(r, ms)),
     event: (n, d, b) => view.event(n, d, b),
     energy: (e) => { renderGoal(); if (e > 0 && e < 20 && !warned) { warned = true; log('🪫 Energy is getting low — find a battery and charge!', 'sys'); } if (e >= 20) warned = false; },
-    parsed: (p, b) => { if (helper(b)) { heard.push({ name: b.name, p }); return; } lastParse = p; traces = []; heard = []; renderBrain(); },
+    parsed: (p, b) => { if (helper(b)) { heard.push({ name: b.name, p }); return; } lastParse = p; traces = []; heard = []; if (p.ok) runSig.push(outline(p.actions).join(';')); renderBrain(); },
     beforeRun: () => { if (brain.stats.commands === 1 && level.onFirstCommand) { level.onFirstCommand(world); log('⚡ The lamp flickers…', 'sys'); } },
   });
   brain.speed = speed;
@@ -64,10 +68,40 @@ function load(i) {
   $('log').innerHTML = ''; $('win').hidden = true; $('levels').hidden = true; $('bubble').hidden = true;
   $('levelbtn').textContent = `${level.sandbox ? '∞' : li + 1 + '/' + (LEVELS.length - 1)} · ${level.title} ▾`;
   $('mission').innerHTML = `<h3>${esc(level.title)}</h3><p>${esc(nm(level.brief))}</p>`;
-  $('hints').innerHTML = level.hints.map((h) => `<button type="button">${esc(nm(h))}</button>`).join('');
+  runSig = [];
+  renderHints();
   lastParse = null; traces = []; heard = [];
   renderGoal(); renderInstall(); renderShop(); renderBrain();
   log(level.part.length ? `New part${level.part.length > 1 ? 's' : ''} delivered! Install ${level.part.length > 1 ? 'them' : 'it'} to continue.` : 'Type an instruction in plain English.', 'sys');
+}
+// Mission 5 onward: the suggestions are cut into phrases to assemble. Clues and solutions cost electrons.
+function renderHints() {
+  const frag = li >= 4 && !level.sandbox, tier = save.clues[level.id] || 0;
+  const chip = (t, cls) => `<button type="button" class="${cls}">${esc(t)}</button>`;
+  let html = '';
+  if (!frag) html = level.hints.map((h) => chip(nm(h), 'whole')).join('');
+  else {
+    const sol = (typeof level.sol === 'function' ? level.sol(world) : level.sol).map(nm);
+    if (tier >= 2) html += sol.map((s, i) => chip(s, 'whole paid')).join('');
+    else if (tier === 1) html += clauses(sol, level.id).map((c) => chip(c, 'part paid')).join('');
+    html += fragments(level.hints.map(nm), level.id).map((f) => chip(f, 'part')).join('');
+    html += `<span class="shop"><b title="Electrons — earned by solving missions">${COIN} ${save.coins}</b>`
+      + (tier < 1 ? `<button type="button" data-buy="1" ${save.coins < CLUE ? 'disabled' : ''}>💡 Clue · ${CLUE}</button>` : '')
+      + (tier < 2 ? `<button type="button" data-buy="2" ${save.coins < SOLUTION - tier * CLUE ? 'disabled' : ''}>🔑 Solution · ${SOLUTION - tier * CLUE}</button>` : '')
+      + (platform.active ? `<button type="button" data-buy="ad">🎬 Watch an ad · +${AD}</button>` : '') + '</span>';
+  }
+  $('hints').innerHTML = html; $('hints').scrollTop = 0;
+}
+async function buy(what) {
+  if (what === 'ad') {
+    if (await platform.rewarded()) { save.coins += AD; log(`${COIN} +${AD} electrons. Thanks for watching!`, 'sys'); } else log('No ad available right now — try again later.', 'sys');
+  } else {
+    const tier = +what, cost = tier === 2 ? SOLUTION - (save.clues[level.id] || 0) * CLUE : CLUE; // a clue already paid for counts towards the solution
+    if (save.coins < cost || (save.clues[level.id] || 0) >= tier) return;
+    save.coins -= cost; save.clues[level.id] = tier;
+    log(tier === 2 ? `🔑 Solution bought for ${cost} ${COIN}: the highlighted chips are a working answer, in order.` : `💡 Clue bought for ${cost} ${COIN}: the highlighted chips are the pieces of a working answer — the order is up to you.`, 'sys');
+  }
+  persist(); renderHints();
 }
 function renderGoal() {
   const stars = save.stars[level.id];
@@ -128,13 +162,25 @@ function win() {
   won = true;
   const n = brain.stats.commands, stars = n <= level.par ? 3 : n <= level.par + 2 ? 2 : 1;
   save.stars[level.id] = Math.max(save.stars[level.id] || 0, stars);
-  save.done = Math.max(save.done, li + 1); persist();
+  save.done = Math.max(save.done, li + 1);
+  // electrons: a first clear pays most; later only a solution with a different structure pays, up to three per mission
+  const sig = runSig.join('|'), known = save.sols[level.id] || (save.sols[level.id] = []);
+  let gain = 0, why;
+  if (!known.length) { gain = 10 + 5 * stars; why = 'first clear'; }
+  else if (known.includes(sig)) why = 'You already used this solution here — a different one earns electrons again.';
+  else if (known.length >= 3) why = 'This mission has paid out all its electrons.';
+  else if (stars < 2) why = 'A new solution — but only tidy ones (2★ or better) earn electrons.';
+  else { gain = 8; why = 'a new, different solution'; }
+  if (gain || (!known.includes(sig) && known.length < 3 && stars >= 2)) known.push(sig);
+  save.coins += gain;
+  persist(); renderHints();
   view.event('win');
   if (level.reveal) log('🔧 ' + nm(level.reveal), 'sys');
   setPlaying(false); platform.happytime();
   const next = LEVELS[li + 1];
   $('win').innerHTML = `<div class="card"><h2>Mission complete!</h2><div class="stars">${'★'.repeat(stars)}<i>${'★'.repeat(3 - stars)}</i></div>
     <p>${n} instruction${n === 1 ? '' : 's'} (par ${level.par}). ${stars < 3 ? 'Richer sentences need fewer instructions — try again for 3 stars!' : 'Perfectly phrased.'}</p>
+    <p class="gain">${gain ? `<b>+${gain} ${COIN}</b> for ${why} · you have ${save.coins} ${COIN}` : esc(why)}</p>
     ${next ? `<p>Next: <b>${esc(next.title)}</b>${next.part.length ? ' — new part: ' + next.part.map((p) => PARTS[p].icon + ' ' + PARTS[p].name).join(' + ') : ''}</p>` : ''}
     <button id="again">↺ Replay</button><button id="keep">Keep playing here</button>${next ? '<button class="primary" id="go">Next mission →</button>' : ''}</div>`;
   $('win').hidden = false; renderGoal();
@@ -160,7 +206,15 @@ $('input').addEventListener('keydown', (e) => {
   if (e.key === 'ArrowUp' && hpos > 0) { $('input').value = history[--hpos]; e.preventDefault(); }
   else if (e.key === 'ArrowDown') { hpos = Math.min(history.length, hpos + 1); $('input').value = history[hpos] || ''; }
 });
-$('hints').addEventListener('click', (e) => { if (e.target.tagName === 'BUTTON') { $('input').value = e.target.textContent; $('input').focus(); } });
+$('hints').addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  if (b.dataset.buy) { buy(b.dataset.buy); return; }
+  const inp = $('input'), t = b.textContent;
+  // a whole sentence replaces the input; a phrase is added to what is already there
+  inp.value = b.classList.contains('whole') ? t : (inp.value.trim() ? inp.value.replace(/\s+$/, '') + (/^[,.?!]/.test(t) ? '' : ' ') : '') + t;
+  inp.focus();
+});
 $('install').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) install(b.dataset.p); });
 $('shop').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b && !busy) install(b.dataset.p, !world.parts.has(b.dataset.p)); });
 $('win').addEventListener('click', (e) => { if (e.target.id === 'go') nextMission(); else if (e.target.id === 'again') load(li); else if (e.target.id === 'keep') $('win').hidden = true; });
