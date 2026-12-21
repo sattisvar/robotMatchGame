@@ -30,6 +30,10 @@ const SOLUTIONS = {
   doorman: [['tell Screw: whenever the door is closed, press the button', 'put all the balls in the bin'], ['screw, whenever the door is not open, push the button', 'put every ball in the bin']],
   glass: [['go to the window', 'go to the green pad'], ['go south 5 then go east 5. go to the green pad']],
   peek: [['open the door', 'go through the door', 'put the ball in the bin'], ['when you see a ball, put it in the bin', 'open the door then go through the door']],
+  zig: [['tell Zig to go forward 2', 'tell Zig to turn left', 'tell Zig to go forward 2', 'go to the green pad'], ['zig, go forward 2 then turn left then go forward 2. go to the green pad'], ['zig, go north 2 and go east 2', 'go to the pad']],
+  blip: [['Blip, pick up red ball', 'Blip, put it in bin'], ['tell Blip to pick up the red ball', 'blip, put it in bin']],
+  grump: [['tell Grump: don\'t press the button', 'go to the green pad'], ['grump, close the door', 'go to the green pad']],
+  echo: [['tell Echo to open the door', 'go to the green pad']],
   paint: [['piant all the craets blue'], ['paint the nearest crate blue', 'paint the other ones blue']],
 };
 async function play(level, cmds, verbose) {
@@ -162,6 +166,18 @@ for (const [cmds, fn] of checks) {
   }
   r = await play(L('radio'), ['what do you see?']);
   ok(r.log.at(-1).includes('window') && r.log.at(-1).includes('button'), 'windows are things: ' + r.log.at(-1));
+}
+// broken robots: understood correctly, executed with a consistent fault
+{
+  const L = (id) => LEVELS.find((l) => l.id === id);
+  let r = await play(L('zig'), ['tell Zig to go forward 2', 'tell Zig to turn right', 'tell Zig to go forward 2']);
+  ok(r.w.byKey('Z').x === 6 && !r.w.byKey('D').open, 'mirror: right turns left, x=' + r.w.byKey('Z').x);
+  r = await play(L('blip'), ['tell Blip to put the red ball in the bin']);
+  ok(!L('blip').goal(r.w) && r.log.some((l) => l.includes('put the red ball…')), 'short: only four words arrive: ' + r.log.join(' / '));
+  r = await play(L('grump'), ['tell Grump to press the button', 'grump, open the door']);
+  ok(!r.w.byKey('D').open && r.log.some((l) => l.includes('Won’t')), 'contrary: refuses, and opening closes: ' + r.log.join(' / '));
+  r = await play(L('echo'), ['tell Echo to press the button']);
+  ok(!r.w.byKey('D').open && r.log.filter((l) => l.includes('*click*')).length === 2, 'stutter: pressed twice: ' + r.log.join(' / '));
 }
 ok(!parse('flibber the wotsit').ok, 'nonsense rejected');
 console.log(fails ? `${fails} FAILED` : 'ALL PASSED');

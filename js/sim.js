@@ -43,7 +43,7 @@ export class World {
         const d = ch === '=' ? { type: 'window', color: null } : def.legend[ch];
         if (!d) throw new Error('bad map char ' + ch);
         if (d.type === 'robot') {
-          this.others.push({ id: 'bot:' + d.name.toLowerCase(), type: 'robot', key: ch, name: def.alias?.[d.name] || d.name, tint: d.tint, x, y, dir: d.dir ?? 2, holding: null, energy: null, parts: new Set(d.parts), home: { x, y }, known: new Set(), cells: new Set() });
+          this.others.push({ id: 'bot:' + d.name.toLowerCase(), type: 'robot', key: ch, fault: d.fault || null, name: def.alias?.[d.name] || d.name, tint: d.tint, x, y, dir: d.dir ?? 2, holding: null, energy: null, parts: new Set(d.parts), home: { x, y }, known: new Set(), cells: new Set() });
           return;
         }
         this.ents.push({ id: id++, key: ch, x, y, color: null, ...d, ...(d.type === 'bin' ? { contents: [] } : {}) });
@@ -707,6 +707,7 @@ export class Brain {
         this.out(`OK — ${old} is now called “${a.name}”.`);
         break;
       }
+      case 'refuse': this.hooks.event?.('sad'); throw new RobotError('No. Won’t.');
       case 'again': throw new RobotError("There's nothing to repeat yet.");
       case 'query': await this.query(a); break;
       default: throw new RobotError(`I parsed “${a.act}” but have no skill for it yet.`);
@@ -791,6 +792,26 @@ export class Brain {
     return 'ok';
   }
 
+  // a broken robot understands the sentence correctly, then its fault bends what it does
+  glitch(actions) {
+    const f = this.r.fault, FLIP = { left: 'right', right: 'left', forward: 'back', back: 'forward', north: 'south', south: 'north', east: 'west', west: 'east' };
+    const walk = (list) => list.flatMap((a) => {
+      for (const k of ['then', 'else', 'body']) if (Array.isArray(a[k])) a = { ...a, [k]: walk(a[k]) };
+      if (a.act === 'if' || a.act === 'repeat' || a.act === 'until' || a.act === 'rule') return [a];
+      if (f === 'mirror') return [(a.act === 'move' || a.act === 'turn') && (a.dir === 'left' || a.dir === 'right') ? { ...a, dir: FLIP[a.dir] } : a];
+      if (f === 'stutter') return ['query', 'define', 'social', 'tell', 'forget', 'name'].includes(a.act) ? [a] : [a, a];
+      if (f === 'contrary') {
+        if (a.act === 'negated') return [a.inner];
+        if (a.act === 'forbid') return [a.inner];
+        if (a.act === 'switch') return [{ ...a, on: !a.on }];
+        if ((a.act === 'move' || a.act === 'turn') && FLIP[a.dir]) return [{ ...a, dir: FLIP[a.dir] }];
+        if (['query', 'define', 'social', 'forget'].includes(a.act)) return [a];
+        return [{ act: 'refuse' }];
+      }
+      return [a];
+    });
+    return walk(actions);
+  }
   // entry point: one line typed by the player
   async command(text) {
     const res = await this.listen(text);
@@ -800,6 +821,11 @@ export class Brain {
   }
   async listen(text) {
     this.w.update();
+    // fault: only the first four words get through
+    if (this.r.fault === 'short') {
+      const words = text.trim().split(/\s+/);
+      if (words.length > 4) { text = words.slice(0, 4).join(' '); this.out(`“${text}…” — bzzt. That's all I caught.`); }
+    }
     if (this.dead) { this.out('…', 'error'); return 'dead'; }
     const c = this.ctx, env = { macros: this.has('memory') ? c.macros : {}, names: this.has('memory') ? c.names : {}, robotName: /^[a-z]+$/i.test(this.name) ? this.name.toLowerCase() : null,
       bots: this.w.all().filter((b) => b !== this.r && /^[a-z]+$/i.test(b.name)).map((b) => b.name.toLowerCase()) };
@@ -843,6 +869,7 @@ export class Brain {
     } else if (!actions.every((a) => a.act === 'define' || a.act === 'query' || a.act === 'social')) c.lastCommand = text;
     this.stats.commands++;
     if (this.main) this.hooks.beforeRun?.();
+    if (this.r.fault) actions = this.glitch(actions);
     const res = await this.run(actions);
     return this.dead ? 'dead' : res;
   }

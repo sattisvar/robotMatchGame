@@ -4,7 +4,7 @@ const ball = (color, size) => ({ type: 'ball', color, ...(size ? { size } : {}) 
 const crate = (color) => ({ type: 'crate', color });
 const BIN = { type: 'bin', color: null }, LAMP = { type: 'lamp', color: null, on: false }, PLANT = { type: 'plant', color: null };
 const BATT = { type: 'battery', color: null };
-const bot = (name, tint, parts, dir) => ({ type: 'robot', name, tint, parts, dir });
+const bot = (name, tint, parts, dir, fault) => ({ type: 'robot', name, tint, parts, dir, fault });
 const BASE = ['wheels', 'camera', 'speaker'];
 const onPad = (w, key) => { const p = w.byKey(key); return w.robot.x === p.x && w.robot.y === p.y; };
 const inBin = (w, key) => !!w.byKey(key).inBin;
@@ -240,6 +240,46 @@ export const LEVELS = [
     legend: { r: pad('red'), b: pad('blue'), g: pad('green'), o: ball('red'), S: bot('Screw', 0x4dabf7, BASE, 3) },
     init: (w) => { w.byKey('o').color = ['red', 'blue', 'green'][Math.floor(Math.random() * 3)]; },
     goal: (w, s) => s.commands > 0 && onPad(w, w.byKey('o').color[0]),
+  },
+  {
+    id: 'zig', title: 'Crossed Wires', part: [], par: 2,
+    brief: 'Meet the repair-shop robots: each one understands you perfectly, then does something slightly wrong — always in the same way. Zig has no camera, so it must be steered by hand onto the yellow plate that holds the door open. Watch what Zig actually does, find its fault, and use it.',
+    goalText: 'Stand on the green pad',
+    hints: ['tell Zig to go forward 2', 'tell Zig to turn right', 'Zig, turn left', 'go to the green pad'],
+    map: ['.....#.....', '.R...=...y.', '.....#.....', '##D###.Z...', '.g...#.....'], dir: 1,
+    legend: { g: pad('green'), y: { type: 'plate', color: 'yellow' }, D: { type: 'door', color: null, open: false, needs: ['y'] }, Z: bot('Zig', 0x94d82d, ['wheels', 'speaker', 'sequencer'], 0, 'mirror') },
+    reveal: 'Diagnosis: Zig’s left and right wires are swapped.',
+    goal: (w) => onPad(w, 'g'),
+  },
+  {
+    id: 'blip', title: 'Short Attention', part: [], par: 2,
+    brief: 'Blip is willing and able — arm, camera, even a Coreference Chip — but long orders never seem to arrive whole. Only the red ball belongs in the bin. Read what Blip says it heard.',
+    goalText: 'The red ball in the bin, the blue ball left alone',
+    hints: ['tell Blip to put the red ball in the bin', 'tell Blip to pick up the red ball', 'Blip, pick up red ball', 'Blip, put it in bin'],
+    map: ['....#......', '.R..=.o.n..', '....#...p..', '....#B.....'], dir: 1,
+    legend: { o: ball('red'), p: ball('blue'), n: BIN, B: bot('Blip', 0xffa94d, [...BASE, 'arm', 'coref'], 0, 'short') },
+    reveal: 'Diagnosis: Blip’s receiver only keeps the first four words.',
+    goal: (w) => inBin(w, 'o') && !inBin(w, 'p'),
+  },
+  {
+    id: 'grump', title: 'Contrary Grump', part: [], par: 2,
+    brief: 'Grump can reach the button that opens the door. Grump also has opinions. Ask nicely, ask firmly — and when that fails, think about what Grump does with an order.',
+    goalText: 'Stand on the green pad',
+    hints: ['tell Grump to press the button', 'Grump, turn left', 'Grump, close the door', 'tell Grump: don’t press the button'],
+    map: ['....#....', '.R..=..u.', '....#....', '##D##.G..', '.g..#....'], dir: 1,
+    legend: { g: pad('green'), u: { type: 'button', color: 'red', door: 'D' }, D: { type: 'door', color: null, open: false }, G: bot('Grump', 0xe03131, [...BASE, 'arm', 'logic'], 0, 'contrary') },
+    reveal: 'Diagnosis: Grump’s logic is inverted — it does the opposite, and does what it is told not to.',
+    goal: (w) => onPad(w, 'g'),
+  },
+  {
+    id: 'echo', title: 'Echo Echo', part: [], par: 2,
+    brief: 'Echo is by the button, and a button is a toggle: press once, the door opens; press again, it closes. Echo is very thorough. There is more than one way to ask for an open door.',
+    goalText: 'Stand on the green pad',
+    hints: ['tell Echo to press the button', 'Echo, turn left', 'tell Echo to open the door', 'go to the green pad'],
+    map: ['....#....', '.R..=..u.', '....#....', '##D##.E..', '.g..#....'], dir: 1,
+    legend: { g: pad('green'), u: { type: 'button', color: 'red', door: 'D' }, D: { type: 'door', color: null, open: false }, E: bot('Echo', 0xcc5de8, [...BASE, 'arm'], 0, 'stutter') },
+    reveal: 'Diagnosis: Echo does everything twice.',
+    goal: (w) => onPad(w, 'g'),
   },
   {
     id: 'sandbox', title: 'Sandbox', part: [], par: 0, sandbox: true, energy: 100,

@@ -130,6 +130,7 @@ function win() {
   save.stars[level.id] = Math.max(save.stars[level.id] || 0, stars);
   save.done = Math.max(save.done, li + 1); persist();
   view.event('win');
+  if (level.reveal) log('🔧 ' + nm(level.reveal), 'sys');
   setPlaying(false); platform.happytime();
   const next = LEVELS[li + 1];
   $('win').innerHTML = `<div class="card"><h2>Mission complete!</h2><div class="stars">${'★'.repeat(stars)}<i>${'★'.repeat(3 - stars)}</i></div>
