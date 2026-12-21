@@ -2,6 +2,7 @@
 import { parse } from '../js/nlp.js';
 import { World, boot, PARTS } from '../js/sim.js';
 import { LEVELS } from '../js/levels.js';
+import { fragments, clauses, phrases } from '../js/hints.js';
 
 let fails = 0;
 const ok = (c, msg) => { if (!c) { fails++; console.log('  FAIL', msg); } };
@@ -56,6 +57,13 @@ for (const level of LEVELS) {
       if (!won) { fails++; console.log(`FAIL level ${level.id}: ${JSON.stringify(sol)}\n${log.join('\n')}`); }
     }
   }
+  // the solution a player can buy with electrons must really work
+  if (level.sol) for (let rep = 0; rep < 3; rep++) {
+    const r = await play(level, []);
+    const sol = typeof level.sol === 'function' ? level.sol(r.w) : level.sol;
+    for (const c of sol) { r.log.push('> ' + c); await r.b.command(c); }
+    if (!level.goal(r.w, r.b.stats)) { fails++; console.log(`FAIL paid solution of ${level.id}: ${JSON.stringify(sol)}\n${r.log.join('\n')}`); }
+  } else if (!level.sandbox) { fails++; console.log('FAIL level without a solution: ' + level.id); }
   console.log('level', level.id, 'ok');
 }
 // sandbox behaviours
@@ -178,6 +186,16 @@ for (const [cmds, fn] of checks) {
   ok(!r.w.byKey('D').open && r.log.some((l) => l.includes('Won’t')), 'contrary: refuses, and opening closes: ' + r.log.join(' / '));
   r = await play(L('echo'), ['tell Echo to press the button']);
   ok(!r.w.byKey('D').open && r.log.filter((l) => l.includes('*click*')).length === 2, 'stutter: pressed twice: ' + r.log.join(' / '));
+}
+// hint chips: phrases that can be put back together into the suggestion they came from
+{
+  const p = phrases('tell Screw to put the ball in the bin and tell Nail to paint the crate blue');
+  ok(p.join(' ') === 'tell Screw to put the ball in the bin and tell Nail to paint the crate blue' && p.length >= 5, 'phrases: ' + p.join(' | '));
+  for (const l of LEVELS.slice(4, -1)) {
+    const f = fragments(l.hints, l.id);
+    ok(f.length >= 4 && l.hints.every((h) => !f.includes(h) || h.endsWith('?') || h.split(' ').length <= 5), 'fragments of ' + l.id + ': ' + f.join(' | '));
+    if (typeof l.sol !== 'function') ok(clauses(l.sol, l.id).join(' ').length > 0, 'clauses of ' + l.id);
+  }
 }
 ok(!parse('flibber the wotsit').ok, 'nonsense rejected');
 console.log(fails ? `${fails} FAILED` : 'ALL PASSED');

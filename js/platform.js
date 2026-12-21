@@ -15,6 +15,15 @@ export const platform = {
   // progress is saved through the portal (cloud save) when available, else localStorage
   load(key) { try { return (ready && sdk().data ? sdk().data : localStorage).getItem(key); } catch { return null; } },
   store(key, value) { try { (ready && sdk().data ? sdk().data : localStorage).setItem(key, value); } catch { /* ignore */ } },
+  // a rewarded ad the player chose to watch; resolves true only if it was watched to the end
+  rewarded() {
+    return new Promise((done) => {
+      if (!ready) return done(false);
+      const t = setTimeout(() => done(false), 90000);
+      const end = (ok) => () => { clearTimeout(t); done(ok); };
+      try { sdk().ad.requestAd('rewarded', { adStarted() {}, adFinished: end(true), adError: end(false) }); } catch { end(false)(); }
+    });
+  },
   // resolves when the ad break is over (immediately when there is no portal)
   adBreak() {
     return new Promise((done) => {
