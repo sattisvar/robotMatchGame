@@ -15,7 +15,7 @@ export const PARTS = {
   memory: { name: 'Memory Bank', icon: '💾', kind: 'chip', desc: 'Learn new words and names: “tidy means …”, “call the crate bob”, “again”.', try: 'tidy means put all the balls in the bin' },
   gauge: { name: 'Energy Gauge', icon: '⚡', kind: 'chip', desc: 'Self-monitoring: I can reason about my own energy and compare numbers (“below 30”).', try: 'how much energy do you have? · if your energy is below 30, charge' },
   radio: { name: 'Radio', icon: '📡', kind: 'body', desc: 'Talk to other robots: pass on orders, questions and even new words.', try: 'tell Screw to press the red button · Screw, what do you see?' },
-  rank: { name: 'Comparator', icon: '⚖️', kind: 'chip', desc: 'Ranking and comparing. I can’t measure weight or size, but I can compare two things — and count in order: “second”, “last”, “heaviest”, “for each”.', try: 'put the second ball from the left in the bin · is the red crate heavier than the blue one? · for each crate, put it on the matching pad · are there more red balls than blue ones?' },
+  rank: { name: 'Comparator', icon: '⚖️', kind: 'chip', desc: 'Ranking and comparing. I can’t measure weight or size, but I can compare two things — and count in order: “second”, “last”, “heaviest”, “for each”.', try: 'put the second ball from the left in the bin · is the red crate heavier than the blue one? · for each ball, put it in the bin · are there more red balls than blue ones?' },
   fuzzy: { name: 'Fuzzy Matcher', icon: '🩹', kind: 'chip', desc: 'Spell correction by edit distance: I can survive typos.', try: 'piant all the craets bleu' },
 };
 
@@ -152,7 +152,7 @@ export class Brain {
       parsed: (p) => h.parsed?.(p, me), energy: (...a) => h.energy?.(...a), tick: h.tick ? (ms) => h.tick(ms) : null,
       beforeRun: () => h.beforeRun?.(),
     };
-    this.ctx = { lastEnts: [], lastPlace: null, lastType: null, macros: {}, names: {}, lastCommand: null, pending: null, rules: [], forbids: [] };
+    this.ctx = { lastEnts: [], lastPlace: null, lastType: null, macros: {}, names: {}, vars: {}, lastCommand: null, pending: null, rules: [], forbids: [] };
     this.dead = false;
     this.main = robot === world.robot;
     this.stats = { commands: 0, asked: new Set(), macroUsed: false, taught: 0, clarified: 0, used: new Set() };
@@ -289,10 +289,15 @@ export class Brain {
     const sign = key === 'nearest' || key === 'lightest' || key === 'smallest' ? 1 : -1;
     return list.slice().sort((a, b) => sign * (this.metric(a, key, ref) - this.metric(b, key, ref)));
   }
+  varColor(name) {
+    const v = this.ctx.vars[name];
+    if (!v) throw new RobotError(`“${name}” doesn't hold a colour yet — say “${name} is its color” first.`);
+    return v;
+  }
   adjMatch(e, a) {
     let m;
     if (a.k === 'abs') throw new RobotError("I can't measure weight or size — I can only compare two things. Try “the heaviest crate” or “is the red crate heavier than the blue one?”.");
-    if (a.k === 'same') { const f = this.ctx.focus || this.r.holding || this.ctx.lastEnts[0]; m = !!f && e !== f && !!f.color && e.color === f.color; }
+    if (a.k === 'var') m = e.color === this.varColor(a.v);
     else if (a.k === 'color') m = e.color === a.v;
     else if (a.k === 'size') m = e.size === a.v;
     else if (a.v === 'open' || a.v === 'closed') m = e.type === 'door' && e.open === (a.v === 'open');
@@ -635,15 +640,13 @@ export class Brain {
         let objs;
         if (a.np) objs = this.refer(a.np);
         else { if (!r.holding) throw new RobotError("I'm not holding anything to put down."); objs = [r.holding]; }
-        const perObj = a.dest.np && (a.dest.np.adjs || []).some((x) => x.k === 'same'); // "the matching bin": a different place for each thing
-        if (a.dest.np && !a.dest.np.pron && !perObj) {
+        if (a.dest.np && !a.dest.np.pron) {
           const d = this.resolve(a.dest.np, { any: true, allowEmpty: true })[0];
           if (d && d.type === 'bin') objs = objs.filter((o) => o.inBin !== d.id);
           objs = objs.filter((o) => o !== d);
         }
         objs = objs.slice().sort((x, y) => (y.held ? 1 : 0) - (x.held ? 1 : 0));
-        const f0 = c.focus;
-        try { for (const o of objs) { if (!r.holding) await this.reflexes(); await this.pickOne(o); if (perObj) c.focus = o; await this.deliver(o, a.dest); } } finally { c.focus = f0; }
+        for (const o of objs) { if (!r.holding) await this.reflexes(); await this.pickOne(o); await this.deliver(o, a.dest); }
         c.lastEnts = objs.length ? objs : c.lastEnts;
         break;
       }
@@ -666,6 +669,7 @@ export class Brain {
       }
       case 'paint': {
         this.need('sprayer', 'Painting needs paint');
+        if (a.colorVar) a = { ...a, color: this.varColor(a.colorVar) };
         for (const e of this.refer(a.np)) {
           if (e.type === 'robot') throw new RobotError(`I won't spray-paint ${this.desc(e)}.`);
           this.veto('paint', e, a.color);
@@ -733,16 +737,21 @@ export class Brain {
       case 'foreach': {
         let todo = this.resolve(a.np, { any: true });
         this.trace(`For each: ${todo.length} thing${todo.length === 1 ? '' : 's'} to go through, nearest first`);
-        const f0 = c.focus;
-        try {
-          while (todo.length) {
-            todo.sort((x, y) => this.dist(x) - this.dist(y));
-            const e = todo.shift();
-            if (!this.w.ents.includes(e)) continue;
-            c.focus = e; c.lastEnts = [e];
-            await this.runList(a.body);
-          }
-        } finally { c.focus = f0; }
+        while (todo.length) {
+          todo.sort((x, y) => this.dist(x) - this.dist(y));
+          const e = todo.shift();
+          if (!this.w.ents.includes(e)) continue;
+          c.lastEnts = [e];
+          await this.runList(a.body);
+        }
+        break;
+      }
+      case 'bind': {
+        const e = this.resolve(a.np)[0];
+        if (!e.color) throw new RobotError(`${this.desc(e).replace(/^t/, 'T')} has no colour I could remember.`);
+        c.vars[a.name] = e.color;
+        this.out(`Noted: “${a.name}” is ${e.color} now.`);
+        this.trace(`Memory: ${a.name} := ${e.color} (the colour of ${this.desc(e)})`);
         break;
       }
       case 'macro': this.stats.macroUsed = true; await this.runList(a.body); break;
@@ -830,6 +839,7 @@ export class Brain {
         return this.speak(ents.length === 1 ? `It is ${ents[0].color || 'plain metal'}.` : `I see ${ents.length}: ${ents.map((e) => e.color || 'plain').join(', ')}.`);
       }
       case 'exists': { const ents = all(a.np); if (ents.length) this.ctx.lastEnts = ents; return this.speak(ents.length ? `Yes — I see ${this.listing(ents)}.` : `No, I don't see any ${noun(a.np)}.`); }
+      case 'var': return this.speak(this.ctx.vars[a.name] ? `“${a.name}” is ${this.ctx.vars[a.name]} right now.` : `“${a.name}” doesn't hold a colour yet.`);
       case 'abs': return this.speak("I can't measure weight or size — I have no scale and no ruler. But I can compare two things: ask “is the red crate heavier than the blue one?” or for “the heaviest crate”.");
       case 'cond': {
         const cd = a.cond, v = this.evalCond(cd);
@@ -913,7 +923,7 @@ export class Brain {
       if (words.length > 4) { text = words.slice(0, 4).join(' '); this.out(`“${text}…” — bzzt. That's all I caught.`); }
     }
     if (this.dead) { this.out('…', 'error'); return 'dead'; }
-    const c = this.ctx, env = { macros: this.has('memory') ? c.macros : {}, names: this.has('memory') ? c.names : {}, robotName: /^[a-z]+$/i.test(this.name) ? this.name.toLowerCase() : null,
+    const c = this.ctx, env = { macros: this.has('memory') ? c.macros : {}, names: this.has('memory') ? c.names : {}, vars: Object.keys(c.vars), robotName: /^[a-z]+$/i.test(this.name) ? this.name.toLowerCase() : null,
       bots: this.w.all().filter((b) => b !== this.r && /^[a-z]+$/i.test(b.name)).map((b) => b.name.toLowerCase()) };
     // a helper robot asked “which one?” — the answer goes to it
     if (c.relay) { const t = c.relay; c.relay = null; if (t.brain.ctx.pending) return t.brain.command(text); }
