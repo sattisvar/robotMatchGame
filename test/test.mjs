@@ -19,7 +19,7 @@ const SOLUTIONS = {
   if: [['if the lamp is on, go to the red pad, otherwise go to the blue pad'], ['go to the blue pad unless the lamp is on', 'if the lamp is lit then go to the red pad']],
   learn: [['tidy means put all the balls in the bin', 'tidy'], ['when I say cleanup, put every ball in the bin', 'please cleanup']],
   charge: [['charge then go to the green pad'], ['if your energy is below 30, recharge', 'go to the green pad'], ['use the battery', 'go to the green pad']],
-  haul: [['whenever your energy is below 35, charge', 'put all the balls in the bin'], ['charge', 'put two balls in the bin', 'charge yourself with the full battery', 'put all the balls in the bin']],
+  haul: [['whenever your energy is below 35, charge', 'put all the balls in the bin'], ['charge', 'put three balls in the bin', 'charge yourself with the full battery', 'put all the balls in the bin']],
   radio: [['tell Screw to press the button', 'go to the green pad'], ['screw, push the red button. go to the green pad'], ['ask screw to open the door', 'bolt, go to the pad']],
   team: [['tell Screw to put the ball in the bin', 'Nail, paint the crate blue'], ['tell Screw to put the ball in the bin and tell Nail to paint the crate blue'], ['Screw, pick up the ball, Nail, paint the crate blue', 'screw: drop the ball in the bin']],
   plates: [['tell Screw to put the crate on the yellow plate', 'tell Screw to go to the white plate', 'go to the green pad'], ['tell Screw to put the crate on the plate', 'the white one', 'screw, stand on the yellow plate', 'go to the pad']],
@@ -108,6 +108,11 @@ for (const [cmds, fn] of checks) {
   ok(r2.w.robot.energy < 100 && r2.w.byKey('q').empty, 'battery emptied');
   const r3 = await play(LEVELS.find((l) => l.id === 'haul'), ['put all the balls in the bin']);
   ok(r3.b.dead, 'long haul without rule should deplete');
+  const haul = LEVELS.find((l) => l.id === 'haul');
+  const r3b = await play(haul, ['charge', 'put all the balls in the bin']);
+  ok(!haul.goal(r3b.w, r3b.b.stats), 'long haul must need both batteries');
+  const r3c = await play(haul, ['whenever your energy is below 20, charge', 'put all the balls in the bin']);
+  ok(!haul.goal(r3c.w, r3c.b.stats), 'long haul: charging too late should fail');
   const r4 = await play(LEVELS.at(-1), ['dance', 'dance', 'dance', 'dance']);
   ok(r4.w.robot.energy === 10 && /Not enough energy/.test(r4.log.at(-1)), 'unaffordable action refused: ' + r4.log.at(-1));
 }
