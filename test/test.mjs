@@ -62,6 +62,8 @@ for (const level of LEVELS) {
     const r = await play(level, []);
     const sol = typeof level.sol === 'function' ? level.sol(r.w) : level.sol;
     for (const c of sol) { r.log.push('> ' + c); await r.b.command(c); }
+    const idle = (level.must || level.part).filter((m) => !r.b.stats.used.has(m));
+    if (idle.length) { fails++; console.log(`FAIL paid solution of ${level.id} never uses ${idle}`); }
     if (!level.goal(r.w, r.b.stats)) { fails++; console.log(`FAIL paid solution of ${level.id}: ${JSON.stringify(sol)}\n${r.log.join('\n')}`); }
   } else if (!level.sandbox) { fails++; console.log('FAIL level without a solution: ' + level.id); }
   console.log('level', level.id, 'ok');

@@ -65,3 +65,7 @@ to be put together by the player; tapping one adds it to the input. Stuck player
 in `js/levels.js`, which the tests play to make sure it wins). Electrons are earned by clearing a
 mission, and again by clearing it with a structurally different solution (up to three per mission).
 On CrazyGames a rewarded ad also gives electrons.
+
+The electron count sits in the top-right corner of the 3D view; the 💡 button next to it opens the
+clue/solution menu. The third star of a mission needs the part that mission introduces to be used
+(`must` on a level overrides which parts count).

@@ -122,7 +122,7 @@ export const LEVELS = [
     goal: (w) => w.ents.filter((e) => e.type === 'crate').every((e) => e.color === 'blue'),
   },
   {
-    id: 'charge', title: 'Low Battery', part: ['gauge'], par: 1, energy: 7,
+    id: 'charge', title: 'Low Battery', part: ['gauge'], must: [], par: 1, energy: 7, // the gauge is optional here: charging is the lesson
     brief: 'From now on Bolt runs on its own power: 100 kWh at most, and every action has a price (a step costs 1, lifting 3–8, painting 15…). Bolt has only 7 kWh left and the green pad is far away. Hit zero and Bolt shuts down — find the battery and charge first. The Energy Gauge lets Bolt talk and reason about its own energy.',
     goalText: 'Reach the green pad without running out of energy',
     hints: ['charge then go to the green pad', 'how much energy do you have?', 'if your energy is below 30, charge'],

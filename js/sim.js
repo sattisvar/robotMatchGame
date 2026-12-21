@@ -154,7 +154,7 @@ export class Brain {
     this.ctx = { lastEnts: [], lastPlace: null, lastType: null, macros: {}, names: {}, lastCommand: null, pending: null, rules: [], forbids: [] };
     this.dead = false;
     this.main = robot === world.robot;
-    this.stats = { commands: 0, asked: new Set(), macroUsed: false, taught: 0, clarified: 0 };
+    this.stats = { commands: 0, asked: new Set(), macroUsed: false, taught: 0, clarified: 0, used: new Set() };
     this.speed = 1;
   }
   get name() { return this.r.name; }
@@ -196,7 +196,7 @@ export class Brain {
   }
   stepped() { if (this.main) { this.w.steps++; this.w.def.onStep?.(this.w, (t) => this.out(t, 'sys')); } }
   has(p) { return this.r.parts.has(p); }
-  need(p, why) { if (!this.has(p)) throw new RobotError(`${why} — but I have no ${PARTS[p].name} ${PARTS[p].icon} installed.`); }
+  need(p, why) { this.stats.used.add(p); if (!this.has(p)) throw new RobotError(`${why} — but I have no ${PARTS[p].name} ${PARTS[p].icon} installed.`); }
   out(text, kind = 'info') { this.hooks.say?.(text, kind); }
   trace(text) { this.hooks.trace?.(text); }
   async tick(ms = 220) { this.w.update(); if (this.hooks.tick) await this.hooks.tick(ms / (this.w.robot.brain?.speed || this.speed)); await this.w.react(this.r); this.w.update(); }
@@ -860,6 +860,7 @@ export class Brain {
         return 'missing';
       }
     }
+    for (const mod of p.needs.keys()) this.stats.used.add(mod); // which parts this run really relied on
     let actions = p.actions;
     if (actions.some((a) => a.act === 'again')) {
       if (!c.lastCommand) { this.out("There's nothing to repeat yet.", 'error'); return 'error'; }
