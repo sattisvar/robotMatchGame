@@ -34,6 +34,10 @@ main { flex: 1; display: flex; min-height: 0; }
 .card p { color: var(--dim); }
 #nameinput { display: block; width: 100%; margin: 14px 0 4px; font: inherit; font-size: 20px; text-align: center; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); background: #10142a; color: var(--text); outline: none; }
 #nameinput:focus { border-color: var(--accent); }
+.wipe { display: block; margin: 18px auto 0; background: none; border: 0; color: var(--dim); font-size: 12px; text-decoration: underline; padding: 4px 8px; }
+.wipe.go { display: inline-block; margin: 12px 4px 0; padding: 10px 16px; border: 1px solid #e0566b; color: #ff8c9c; text-decoration: none; font-size: inherit; border-radius: 10px; } .wipe.go[disabled] { opacity: .35; cursor: not-allowed; }
+.card.danger { border-color: #e0566b; } .losses { text-align: left; color: var(--dim); margin: 6px auto; max-width: 300px; padding-left: 20px; }
+#wipeword { font: inherit; text-align: center; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--line); background: #0000; color: inherit; width: 180px; }
 .lvlgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; text-align: left; margin-top: 12px; }
 .lvlgrid button { text-align: left; } .lvlgrid button[disabled] { opacity: .4; cursor: not-allowed; } .lvlgrid small { color: var(--ask); display: block; }
 aside { flex: 1; min-width: 330px; max-width: 480px; display: flex; flex-direction: column; background: var(--panel); border-left: 1px solid var(--line); min-height: 0; }
