@@ -12,6 +12,7 @@ export const CHAPTERS = {
   shelf: 'Chapter 6 · The repair shelf',
   inspection: 'Chapter 7 · Final inspection',
   fair: 'The Robot Fair',
+  encore: 'Bonus · The closing show',
 };
 
 // mission id → [chapter, what Doc says]
@@ -50,6 +51,7 @@ export const STORY = {
   vote: ['inspection', 'Third test, the judges’ favourite: red balls and blue balls, a different number every time. More red ones — Bolt must end on the red pad. More blue — the blue pad. Bolt can count (“how many red balls are there?”), and with the Comparator it can compare two counts in a single condition.'],
   each: ['inspection', 'The last test, and the sun is coming up! Three crates, three pads, three colours — each crate onto the pad of its own colour. “For each crate, …” runs an order once per crate, and “it” is the crate of the moment. To carry its colour over to the pad, invent a word: “coco is its color” makes coco hold that colour, and “the coco pad” is the pad of that colour. Any new word will do.'],
   sandbox: ['fair', 'We made it! Bolt is finished and the fair is open. No more tests — show the visitors what it can do. Mind the wall: Bolt only knows what its camera has seen, so open the door and look before you ask about the other room.'],
+  parade: ['encore', 'The crowd wants an encore! Three robots, three dressing rooms, three balls — and I want them all in the bin, with the helpers marching out together. A green plate opens only Bolt’s door. The blue plate on the stage opens every door, but only while someone stands on it — and from down there Bolt’s radio no longer reaches the rooms. So teach everyone their rule first.'],
 };
 
 // what Doc says when a mission is won, by number of stars

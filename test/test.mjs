@@ -46,7 +46,7 @@ async function play(level, cmds, verbose) {
   const w = new World(level);
   const upto = LEVELS.indexOf(level);
   LEVELS.slice(0, upto + 1).forEach((l) => l.part.forEach((p) => w.parts.add(p)));
-  if (level.sandbox) Object.keys(PARTS).forEach((p) => w.parts.add(p));
+  if (level.sandbox || level.bonus) Object.keys(PARTS).forEach((p) => w.parts.add(p));
   const log = [];
   const b = boot(w, { say: (t, k, r) => log.push(`[${k}] ${r && r !== w.robot ? r.name + ': ' : ''}${t}`), trace: (t) => log.push('  ~ ' + t) });
   b.hooks.beforeRun = () => { if (b.stats.commands === 1 && level.onFirstCommand) level.onFirstCommand(w); };
@@ -74,7 +74,7 @@ for (const level of LEVELS) {
   console.log('level', level.id, 'ok');
 }
 // sandbox behaviours
-const sb = LEVELS.at(-1);
+const sb = LEVELS.find((l) => l.sandbox);
 const checks = [
   [['open the door and go to the purple pad'], (w, b, log) => log.at(-1).includes('[error]') && w.byKey('D').open],
   [['open the door then go through the door', 'go to the purple pad'], (w) => w.robot.x === w.byKey('p').x && w.robot.y === w.byKey('p').y],
@@ -164,7 +164,7 @@ for (const [cmds, fn] of checks) {
   // ordinals need the Comparator: missions before it refuse them
   const r5 = await play(LEVELS.find((l) => l.id === 'all'), ['put the second ball in the bin']);
   ok(/no Comparator/.test(r5.log.at(-1)), 'ordinal without the Comparator: ' + r5.log.at(-1));
-  const r4 = await play(LEVELS.at(-1), ['dance', 'dance', 'dance', 'dance']);
+  const r4 = await play(LEVELS.find((l) => l.sandbox), ['dance', 'dance', 'dance', 'dance']);
   ok(r4.w.robot.energy === 10 && /Not enough energy/.test(r4.log.at(-1)), 'unaffordable action refused: ' + r4.log.at(-1));
 }
 // missing-module feedback
@@ -187,7 +187,7 @@ for (const [cmds, fn] of checks) {
   ok(!L('teach').goal(r.w), 'only the robot that was taught knows the word');
   r = await play(L('radio'), ['where is screw?', 'tell screw to come to you', 'pick up screw']);
   ok(r.log.some((l) => l.includes('“come to Bolt”')) && /can't lift|no Arm|Arm/.test(r.log.at(-1)), 'bots as things: ' + r.log.join(' / '));
-  r = await play(LEVELS.at(-1), ['tell screw to pick up the crate', 'the red one', 'tell screw to paint it green and go home']);
+  r = await play(LEVELS.find((l) => l.sandbox), ['tell screw to pick up the crate', 'the red one', 'tell screw to paint it green and go home']);
   ok(r.w.byKey('k').color === 'green' && r.w.byKey('k').holder === r.w.bot('screw'), 'relayed clarification + helper coreference: ' + r.log.join(' / '));
 }
 // rules: if (now) vs when (once, later) vs whenever (standing) vs never (prohibition) vs until (loop)
@@ -209,9 +209,9 @@ for (const [cmds, fn] of checks) {
   ok(!L('doorman').goal(r.w), 'door shuts without the standing rule');
   r = await play(L('doorman'), ['when the door is open, go to the bin', 'tell screw to press the button', 'tell screw to press the button']);
   ok(Math.abs(r.w.robot.x - r.w.byKey('n').x) + Math.abs(r.w.robot.y - r.w.byKey('n').y) === 1 && r.b.ctx.rules.length === 0, '“when” waits, fires once, is gone: ' + r.log.join(' / '));
-  r = await play(LEVELS.at(-1), ['never paint the bin', 'paint the bin red', 'never dance', 'dance', 'never pick up a crate', 'pick up the yellow crate', 'pick up the ball next to the bin']);
+  r = await play(LEVELS.find((l) => l.sandbox), ['never paint the bin', 'paint the bin red', 'never dance', 'dance', 'never pick up a crate', 'pick up the yellow crate', 'pick up the ball next to the bin']);
   ok(r.w.byKey('n').color === null && r.log.some((l) => l.includes('never to dance')) && r.w.robot.holding && r.w.robot.holding.type === 'ball', 'prohibitions on actions: ' + r.log.join(' / '));
-  r = await play(LEVELS.at(-1), ['while the lamp is off, turn it on', 'turn left until you are blocked']);
+  r = await play(LEVELS.find((l) => l.sandbox), ['while the lamp is off, turn it on', 'turn left until you are blocked']);
   ok(r.w.byKey('l').on, 'while loop');
 }
 // limited sight: a robot only knows what its camera has shown it
@@ -253,11 +253,31 @@ ok([1, 2, 3].every((n) => docWin('steps', n).length > 5), 'Doc reacts to a win')
 {
   const p = phrases('tell Screw to put the ball in the bin and tell Nail to paint the crate blue');
   ok(p.join(' ') === 'tell Screw to put the ball in the bin and tell Nail to paint the crate blue' && p.length >= 5, 'phrases: ' + p.join(' | '));
-  for (const l of LEVELS.slice(4, -1)) {
+  for (const l of LEVELS.slice(4).filter((x) => !x.sandbox)) {
     const f = fragments(l.hints, l.id);
     ok(f.length >= 4 && l.hints.every((h) => !f.includes(h) || h.endsWith('?') || h.split(' ').length <= 5), 'fragments of ' + l.id + ': ' + f.join(' | '));
     if (typeof l.sol !== 'function') ok(clauses(l.sol, l.id).join(' ').length > 0, 'clauses of ' + l.id);
   }
+}
+// the Parade: helpers must be taught a rule first, and they march out at the same time
+{
+  const pr = LEVELS.find((l) => l.id === 'parade');
+  let r = await play(pr, ['go to the green plate', 'go through the door']);
+  ok(r.w.robot.y < 5 && r.log.join(' ').includes('closed'), 'parade: Bolt cannot let itself out');
+  r = await play(pr, ['pick up the ball', 'Screw, go to the green plate', 'go through the door then put the ball in the bin then go to the blue plate', 'everyone, pick up the ball and go through the door and put it in the bin']);
+  ok(!pr.goal(r.w) && r.log.join(' ').includes('no robot is in radio range'), 'parade: no radio from the stage, so no win without a rule');
+  r = await play(pr, ['everybody, whenever the door is open, pick up the ball and go through the door and put it in the bin', 'pick up the ball', 'Nail, go to the green plate', 'go through the door then put it in the bin then go to the blue plate']);
+  ok(pr.goal(r.w), 'parade: everybody + rule wins: ' + r.log.slice(-6).join(' / '));
+  // both helpers are on the move during the same stretch of time
+  const w = new World(pr); Object.keys(PARTS).forEach((p) => w.parts.add(p));
+  const seen = []; let last = '';
+  const b = boot(w, { tick: async () => { const k = w.others.map((o) => o.x + ',' + o.y).join(' '); if (k !== last) seen.push(k); last = k; } });
+  for (const c of pr.sol) await b.command(c);
+  const moves = seen.map((k, i) => (i ? k.split(' ').map((v, j) => v !== seen[i - 1].split(' ')[j]) : [false, false]));
+  const first = (j) => moves.findIndex((m) => m[j]), lastOf = (j) => moves.length - 1 - [...moves].reverse().findIndex((m) => m[j]);
+  ok(first(0) < lastOf(1) && first(1) < lastOf(0), 'parade: Screw and Nail move in the same time span');
+  r = await play(LEVELS.find((l) => l.sandbox), ['everyone, dance']);
+  ok(r.log.join(' ').includes('radio:Screw'), 'everyone reaches the helper in the sandbox');
 }
 ok(!parse('flibber the wotsit').ok, 'nonsense rejected');
 console.log(fails ? `${fails} FAILED` : 'ALL PASSED');

@@ -92,8 +92,10 @@ export class World {
     this.look();
     for (const e of this.ents) if (e.type === 'plate') e.pressed = this.occupied(e.x, e.y);
     for (const d of this.ents) {
-      if (d.type !== 'door' || !d.needs) continue;
-      const ok = d.needs.every((k) => { const sw = this.byKey(k); return sw.type === 'plate' ? sw.pressed : !!sw.on; });
+      if (d.type !== 'door' || !(d.needs || d.any)) continue;
+      const on = (sw) => (sw.type === 'plate' ? sw.pressed : !!sw.on);
+      // needs: every switch; any: one switch among several is enough
+      const ok = d.any ? this.ents.some((sw) => d.any.includes(sw.key) && on(sw)) : d.needs.every((k) => on(this.byKey(k)));
       if (ok) d.open = true; else if (!this.occupied(d.x, d.y)) d.open = false;
     }
   }
@@ -111,7 +113,8 @@ export class World {
     if (this.reacting) return 0;
     this.reacting = true;
     let n = 0;
-    try { for (const b of this.all()) if (b !== actor && b.brain && b.brain.ctx.rules.length) n += await b.brain.idle(); } finally { this.reacting = false; }
+    // robots whose rules fire at the same moment all move at once
+    try { n = (await Promise.all(this.all().filter((b) => b !== actor && b.brain && b.brain.ctx.rules.length).map((b) => b.brain.idle()))).reduce((a, x) => a + x, 0); } finally { this.reacting = false; }
     return n;
   }
   path(goal, ignore, r = this.robot, avoid = null) {
@@ -193,7 +196,9 @@ export class Brain {
     if (this.dead || this.inReflex || !this.ctx.rules.length) return 0;
     try { return await this.reflexes(); } catch (e) {
       if (e instanceof RobotError) { this.out(e.message, 'error'); this.hooks.event?.('error'); return 0; }
-      if (e instanceof Quiet || e instanceof Clarify) return 0;
+      // a rule can't stop to ask “which one?” — say so instead of freezing silently
+      if (e instanceof Clarify) { this.out(`My rule got stuck: which ${e.np.type === 'one' || e.np.type === 'any' ? 'one' : e.np.type}? I see ${this.listing(e.cands)}.`, 'error'); this.hooks.event?.('error'); return 0; }
+      if (e instanceof Quiet) return 0;
       throw e;
     }
   }
@@ -384,6 +389,9 @@ export class Brain {
     else if (np.num != null) { if (cand.length < np.num && !o.any) throw new RobotError(`You said ${np.num}, but I only see ${cand.length}.`); r = cand.slice(0, np.num); }
     else if (np.quant === 'all' || np.quant === 'both' || np.plural || o.any) r = cand;
     else if (np.quant === 'any' || np.det === 'a' || cand.length === 1) r = [cand[0]];
+    // "the ball" with one in my own gripper means that one; things other robots carry are theirs
+    else if (cand.filter((e) => e.holder === this.r).length === 1) r = cand.filter((e) => e.holder === this.r);
+    else if (cand.filter((e) => !e.holder || e.holder === this.r).length === 1) r = cand.filter((e) => !e.holder || e.holder === this.r);
     else throw new Clarify(np, cand);
     if (!o.any) this.trace(`Reference: “${np.text}” → ${r.map((e) => this.desc(e)).join(', ')}`);
     return r;
@@ -413,6 +421,7 @@ export class Brain {
     for (const c of path) {
       if (this.blk(c.x, c.y, ignore)) { this.trace('Route blocked under way — planning again'); return this.walk(goal, ignore); }
       await this.faceCell(c.x, c.y);
+      if (this.blk(c.x, c.y, ignore)) { this.trace('Someone stepped in my way — planning again'); await this.tick(); return this.walk(goal, ignore); }
       this.alive(); this.step();
       this.r.x = c.x; this.r.y = c.y; this.syncHeld(); this.stepped();
       await this.tick();
@@ -616,7 +625,13 @@ export class Brain {
         const e = this.refer(a.np)[0];
         if (e.held) { this.out(`I'm holding ${this.desc(e)} — I'm already there!`); break; }
         if (e.type === 'door' && !e.open && a.prep === 'through') throw new RobotError(`${this.desc(e)} is closed.`);
+        const was = { x: r.x, y: r.y };
         await this.approach(e, a.prep === 'next_to' || a.prep === 'near');
+        // "through the door" ends on the far side, not in the doorway
+        if (e.type === 'door' && a.prep === 'through' && r.x === e.x && r.y === e.y && (was.x !== r.x || was.y !== r.y)) {
+          const d = DIRS[r.dir], fx = e.x + d.x, fy = e.y + d.y;
+          if (!this.blk(fx, fy)) await this.walk((x, y) => x === fx && y === fy);
+        }
         break;
       }
       case 'home': await this.walk((x, y) => x === r.home.x && y === r.home.y); break;
@@ -640,7 +655,11 @@ export class Brain {
       case 'put': {
         this.need('arm', 'Moving things needs a gripper');
         let objs;
-        if (a.np) objs = this.refer(a.np);
+        if (a.np) {
+          objs = this.refer(a.np);
+          // "go through the door and put it in the bin": a door can't be put anywhere, so "it" is what I carry
+          if (a.np.pron === 'it' && r.holding && objs.length === 1 && !CARRY.has(objs[0].type)) { this.trace(`“it” can't be ${this.desc(objs[0])} here — taking what I'm holding`); objs = [r.holding]; }
+        }
         else { if (!r.holding) throw new RobotError("I'm not holding anything to put down."); objs = [r.holding]; }
         if (a.dest.np && !a.dest.np.pron) {
           const d = this.resolve(a.dest.np, { any: true, allowEmpty: true })[0];
@@ -687,6 +706,20 @@ export class Brain {
       case 'say': this.need('speaker', "I'd say it"); this.spend(COST.speak, 'speaking'); this.out(a.text, 'speech'); await this.tick(300); break;
       case 'tell': {
         this.need('radio', `I'd pass that on to ${a.bot}`);
+        if (a.bot === 'everyone') {
+          // one message, every robot in range — and they all act at the same time
+          const ts = w.others.filter((b) => b !== r && b.brain && Math.max(Math.abs(b.x - r.x), Math.abs(b.y - r.y)) <= w.radioRange);
+          if (!ts.length) throw new RobotError('Nobody answers — no robot is in radio range.');
+          const msg = a.text.replace(/@sender/g, this.name);
+          this.trace(`Radio: ${this.name} → everyone (${ts.map((b) => b.name).join(', ')}): “${msg}”`);
+          for (const t of ts) this.hooks.event?.('radio', t);
+          this.hooks.say?.(msg, 'radio:' + ts.map((b) => b.name).join(' & '));
+          await this.tick(350);
+          const res = await Promise.all(ts.map((t) => t.brain.command(msg)));
+          if (res.some((x) => x !== 'ok')) throw new Quiet('error');
+          c.lastEnts = ts;
+          break;
+        }
         const t = w.bot(a.bot);
         if (!t || !t.brain) throw new RobotError(`I don't know a robot called “${a.bot}”.`);
         if (t === r) throw new RobotError("I can't radio myself — just tell me directly.");
