@@ -24,12 +24,14 @@ const CARRY = new Set(['ball', 'battery', 'crate']);
 // energy price of each primitive action, in kWh (only on missions that have an energy budget)
 export const COST = { step: 1, heavyStep: 2, turn: 1, pick: 3, pickCrate: 8, drop: 2, speak: 2, press: 4, lamp: 5, paint: 15, dance: 30 };
 export const MAX_ENERGY = 100;
-const FLAT = new Set(['pad', 'button', 'plate']);
+const FLAT = new Set(['pad', 'button', 'plate', 'lift']);
 const plural = (t) => (t === 'battery' ? 'batteries' : t + 's');
 
 export class World {
   constructor(def) {
-    const rows = def.map;
+    // an upper floor is a second map stacked behind a hidden wall row; only the lift joins the two
+    const rows = def.upper ? [...def.map, '#'.repeat(def.map[0].length), ...def.upper] : def.map;
+    this.gh = def.map.length;
     this.def = def; this.steps = 0;
     this.h = rows.length; this.w = rows[0].length;
     this.walls = new Set(); this.ents = []; this.parts = new Set();
@@ -51,6 +53,8 @@ export class World {
       }
     }));
     this.robot.home = { x: this.robot.x, y: this.robot.y };
+    const lifts = this.ents.filter((e) => e.type === 'lift');
+    if (lifts.length === 2) { const [g, u] = lifts; this.ents = this.ents.filter((e) => e !== u); g.up = false; this.lift = { ent: g, g: { x: g.x, y: g.y }, u: { x: u.x, y: u.y } }; }
     def.init?.(this);
     // doors and windows turn to sit in the wall they belong to
     const wallish = (x, y) => this.walls.has(x + ',' + y) || this.ents.some((e) => (e.type === 'window' || e.type === 'door') && e.x === x && e.y === y);
@@ -99,7 +103,18 @@ export class World {
       if (ok) d.open = true; else if (!this.occupied(d.x, d.y)) d.open = false;
     }
   }
+  // the lift carries whatever stands on it to the other floor
+  moveLift(up) {
+    const L = this.lift, e = L.ent;
+    if (e.up === up) return null;
+    const to = up ? L.u : L.g, riders = this.all().filter((b) => b.x === e.x && b.y === e.y), cargo = this.ents.filter((o) => o !== e && !o.inBin && o.x === e.x && o.y === e.y);
+    for (const o of [e, ...riders, ...cargo]) { o.x = to.x; o.y = to.y; }
+    e.up = up;
+    return riders;
+  }
+  upstairs(o) { return o.y > this.gh; }
   blocker(x, y, ignore, self) {
+    if (this.lift && ((x === this.lift.g.x && y === this.lift.g.y) || (x === this.lift.u.x && y === this.lift.u.y)) && !(x === this.lift.ent.x && y === this.lift.ent.y)) return 'wall';
     if (x < 0 || y < 0 || x >= this.w || y >= this.h || this.walls.has(x + ',' + y)) return 'wall';
     const other = this.all().find((b) => b !== self && b.x === x && b.y === y);
     if (other) return other;
@@ -416,7 +431,7 @@ export class Brain {
   async walk(goal, ignore) {
     const path = this.route(goal, ignore);
     if (!path && this.ctx.forbids.length && this.w.path(goal, ignore, this.r)) throw new RobotError('The only way there crosses a place you told me never to go. (Say “forget rules” to lift that.)');
-    if (!path) throw new RobotError("I can't find a way there — something is blocking the route." + (this.w.ents.some((e) => e.type === 'door' && !e.open) ? ' (Is a door closed?)' : ''));
+    if (!path) throw new RobotError("I can't find a way there — something is blocking the route." + (this.w.lift ? ' (Different floors are joined only by the lift.)' : this.w.ents.some((e) => e.type === 'door' && !e.open) ? ' (Is a door closed?)' : ''));
     if (path.length) this.need('wheels', 'I planned a route');
     for (const c of path) {
       if (this.blk(c.x, c.y, ignore)) { this.trace('Route blocked under way — planning again'); return this.walk(goal, ignore); }
@@ -522,6 +537,12 @@ export class Brain {
     this.veto('press', b);
     await this.approachCell(b.x, b.y, false);
     this.alive(); this.spend(COST.press, 'pressing');
+    if (b.lift) {
+      const up = b.lift === 'up', riders = this.w.moveLift(up);
+      if (riders) { this.hooks.event?.('lift'); this.out(`*click* — the lift goes ${b.lift}${riders.length ? ', carrying ' + riders.map((x) => (x === this.r ? 'me' : x.name)).join(' and ') : ', empty'}.`); await this.tick(700); }
+      else { this.out(`*click* — the lift is already ${b.lift}.`); await this.tick(300); }
+      return;
+    }
     const door = this.w.ent(b.link);
     const multi = this.w.ents.find((d) => d.type === 'door' && d.needs && d.needs.includes(b.key));
     if (multi) {
