@@ -1,4 +1,5 @@
 // Missions. Each one hands the player a new part (body part or language chip) to install.
+// The text that introduces each mission is in story.js, told by Doc.
 const pad = (color) => ({ type: 'pad', color });
 const ball = (color, size) => ({ type: 'ball', color, ...(size ? { size } : {}) });
 const crate = (color) => ({ type: 'crate', color });
@@ -12,7 +13,6 @@ const inBin = (w, key) => !!w.byKey(key).inBin;
 export const LEVELS = [
   {
     id: 'steps', title: 'First Steps', part: ['wheels'], par: 2,
-    brief: 'Bolt is just a box on the floor. Install the Wheels, then drive onto the green pad.',
     goalText: 'Stand on the green pad',
     hints: ['go forward 4', 'turn left', 'go north 2', 'move back 1'],
     sol: ['go forward 4','go north 2'],
@@ -22,7 +22,6 @@ export const LEVELS = [
   },
   {
     id: 'eyes', title: 'Eyes Open', part: ['camera'], par: 1,
-    brief: 'Counting tiles is tedious. With a Camera Eye, Bolt can recognise objects — so you can name a destination instead. Reach the blue pad.',
     goalText: 'Stand on the blue pad',
     hints: ['go to the blue pad', 'go to the plant', 'face the red pad'],
     sol: ['go to the blue pad'],
@@ -32,7 +31,6 @@ export const LEVELS = [
   },
   {
     id: 'hand', title: 'A Helping Hand', part: ['arm'], par: 1,
-    brief: 'A gripper arm lets Bolt change the world. Notice how one verb can carry two things: an object and a destination. Get the battery into the bin.',
     goalText: 'Battery inside the bin',
     hints: ['put the battery in the bin', 'pick up the ball', 'drop it'],
     sol: ['put the battery in the bin'],
@@ -42,7 +40,6 @@ export const LEVELS = [
   },
   {
     id: 'speak', title: 'Speak Up', part: ['speaker'], par: 2,
-    brief: 'Understanding goes both ways. With a Speaker, Bolt can answer questions about what it sees. Ask two different kinds of question.',
     goalText: 'Get answers to 2 different kinds of question',
     hints: ['what do you see?', 'where is the battery?', 'how many balls are there?', 'what color is the crate?', 'is the lamp on?'],
     sol: ['what do you see?','where is the battery?'],
@@ -52,7 +49,6 @@ export const LEVELS = [
   },
   {
     id: 'chain', title: 'Chain Reaction', part: ['sequencer'], par: 1,
-    brief: 'The door only opens when the button is pressed. The Sequencer Chip splits a sentence into clauses (“and”, “then”, “after”), so one instruction can hold a whole plan.',
     goalText: 'Stand on the green pad behind the door',
     hints: ['press the button then go to the green pad', 'go to the green pad after you open the door'],
     sol: ['press the button then go to the green pad'],
@@ -62,7 +58,6 @@ export const LEVELS = [
   },
   {
     id: 'it', title: 'What is “it”?', part: ['coref'], par: 2,
-    brief: 'Humans hate repeating themselves. The Coreference Chip tracks what “it”, “there” and “the other one” point to. Also try an ambiguous order like “pick up the ball” — Bolt will ask back. Goal: red ball in the bin, battery on the yellow pad.',
     goalText: 'Red ball in the bin · battery on the yellow pad',
     hints: ['pick up the ball', 'the red one', 'put it in the bin', 'pick up the battery, take it to the yellow pad and drop it there'],
     sol: ['pick up the ball','the red one','put it in the bin','pick up the battery, take it to the yellow pad and drop it there'],
@@ -72,7 +67,6 @@ export const LEVELS = [
   },
   {
     id: 'where', title: 'Where Exactly?', part: ['spatial'], par: 1,
-    brief: 'Three identical crates — colour will not help. The Spatial Reasoner understands relations like “next to”, “nearest” and “left of”. Move the crate that stands next to the lamp onto the green pad.',
     goalText: 'The crate next to the lamp → onto the green pad',
     hints: ['put the crate next to the lamp on the green pad', 'go to the nearest crate', 'what is next to the lamp?'],
     sol: ['put the crate next to the lamp on the green pad'],
@@ -82,7 +76,6 @@ export const LEVELS = [
   },
   {
     id: 'all', title: 'All Together Now', part: ['quant'], par: 1,
-    brief: 'One ball at a time is slow. The Quantifier Unit understands sets: “all”, “every”, “both”, “two”, “except”. Put every red ball in the bin — but leave the blue ones out.',
     goalText: 'All red balls in the bin, no blue ones',
     hints: ['put all the red balls in the bin', 'put every ball except the blue ones in the bin', 'how many balls are in the bin?'],
     sol: ['put all the red balls in the bin'],
@@ -92,7 +85,6 @@ export const LEVELS = [
   },
   {
     id: 'if', title: 'What If…', part: ['logic'], par: 1,
-    brief: 'The lamp is faulty: it flickers to a random state the moment Bolt starts working. Lamp ON → Bolt must end on the red pad. Lamp OFF → the blue pad. With the Logic Core one instruction can cover both cases.',
     goalText: 'Lamp on → red pad · lamp off → blue pad',
     hints: ['if the lamp is on, go to the red pad, otherwise go to the blue pad', 'repeat 2 times: go forward 1 and turn left'],
     sol: ['if the lamp is on, go to the red pad, otherwise go to the blue pad'],
@@ -103,7 +95,6 @@ export const LEVELS = [
   },
   {
     id: 'learn', title: 'New Words', part: ['memory'], par: 2,
-    brief: 'Bolt’s vocabulary is fixed… unless it can learn. With the Memory Bank you can teach a brand-new word, then use it. Teach Bolt a word and use it to get every ball into the bin.',
     goalText: 'Teach a new word, then use it to bin all the balls',
     hints: ['tidy means put all the balls in the bin', 'tidy', 'call the bin bob', 'again'],
     sol: ['tidy means put all the balls in the bin','tidy'],
@@ -113,7 +104,6 @@ export const LEVELS = [
   },
   {
     id: 'paint', title: 'Paint Job', part: ['sprayer', 'fuzzy'], par: 1,
-    brief: 'Final upgrades: a Paint Sprayer, and a Fuzzy Matcher that repairs typos using edit distance. Paint every crate blue — spelling optional!',
     goalText: 'All crates painted blue',
     hints: ['piant all the craets blue', 'paint the crate next to the lamp green', 'make the red one pink'],
     sol: ['piant all the craets blue'],
@@ -123,7 +113,6 @@ export const LEVELS = [
   },
   {
     id: 'charge', title: 'Low Battery', part: ['gauge'], must: [], par: 1, energy: 7, // the gauge is optional here: charging is the lesson
-    brief: 'From now on Bolt runs on its own power: 100 kWh at most, and every action has a price (a step costs 1, lifting 3–8, painting 15…). Bolt has only 7 kWh left and the green pad is far away. Hit zero and Bolt shuts down — find the battery and charge first. The Energy Gauge lets Bolt talk and reason about its own energy.',
     goalText: 'Reach the green pad without running out of energy',
     hints: ['charge then go to the green pad', 'how much energy do you have?', 'if your energy is below 30, charge'],
     sol: ['charge then go to the green pad'],
@@ -133,7 +122,6 @@ export const LEVELS = [
   },
   {
     id: 'haul', title: 'Long Haul', part: [], par: 2, energy: 40,
-    brief: 'Six balls behind walls, 40 kWh in the tank, two batteries. The detours make this a long haul: one charge is not enough, and one big order will drain Bolt long before the end. Give Bolt a standing rule with “whenever …” — it is checked before every action, so Bolt looks after itself while it works. Charge too late and Bolt never reaches a battery; too early and both are wasted.',
     goalText: 'All balls in the bin — and stay alive',
     hints: ['whenever your energy is below 35, charge', 'put all the balls in the bin', 'forget rules', 'how much energy do you have?'],
     sol: ['whenever your energy is below 35, charge','put all the balls in the bin'],
@@ -143,7 +131,6 @@ export const LEVELS = [
   },
   {
     id: 'radio', title: 'Radio Contact', part: ['radio'], par: 2,
-    brief: 'Bolt is not alone any more. The button that opens the door is in the other room, with Screw — a small helper robot with its own parts and its own language brain. Install the Radio and pass an order on. Everything up to the full stop is the message, so keep Bolt’s own orders in a separate sentence.',
     goalText: 'Stand on the green pad',
     hints: ['tell Screw to press the button', 'Screw, what do you see?', 'ask Screw to come to the button', 'go to the green pad'],
     sol: ['tell Screw to press the button','go to the green pad'],
@@ -153,7 +140,6 @@ export const LEVELS = [
   },
   {
     id: 'team', title: 'Division of Labour', part: [], par: 2,
-    brief: 'Two helpers, two skill sets: Screw has an Arm but no Sprayer, Nail has a Sprayer but no Arm. Bolt can’t get into their room. Give each robot the job it can actually do — ask the wrong one and it will tell you which part it is missing.',
     goalText: 'Ball in the bin, crate painted blue',
     hints: ['tell Screw to put the ball in the bin', 'Nail, paint the crate blue', 'tell Nail to pick up the ball', 'tell Screw to put the ball in the bin and tell Nail to paint the crate blue'],
     sol: ['tell Screw to put the ball in the bin','Nail, paint the crate blue'],
@@ -163,7 +149,6 @@ export const LEVELS = [
   },
   {
     id: 'plates', title: 'Hold the Door', part: [], par: 3,
-    brief: 'This door has no button: it stays open only while BOTH pressure plates are held down. Anything heavy will do — a crate… or a robot. Screw understands one simple order at a time (no Sequencer, no Coreference chip in there).',
     goalText: 'Stand on the green pad',
     hints: ['tell Screw to put the crate on the yellow plate', 'tell Screw to go to the white plate', 'tell Screw to put the crate on the plate', 'go to the green pad'],
     sol: ['tell Screw to put the crate on the yellow plate','tell Screw to go to the white plate','go to the green pad'],
@@ -173,7 +158,6 @@ export const LEVELS = [
   },
   {
     id: 'relay', title: 'Out of Range', part: [], par: 2, radioRange: 5,
-    brief: 'Radios only reach 5 tiles here. Nail is next to the button but far out of range — Screw is in between, and Screw has a Radio too. A message can contain another message.',
     goalText: 'Stand on the green pad',
     hints: ['tell Nail to press the button', 'tell Screw to tell Nail to press the button', 'ask Screw to ask Nail what it sees', 'go to the green pad'],
     sol: ['tell Screw to tell Nail to press the button','go to the green pad'],
@@ -183,7 +167,6 @@ export const LEVELS = [
   },
   {
     id: 'teach', title: 'Teach the Team', part: [], par: 2,
-    brief: 'Screw has a Memory chip, so Screw can learn words too — but only Screw will know them. Teach Screw a new word over the radio, then make Screw use it to clear up the room.',
     goalText: 'Screw puts every ball in the bin using a word you taught it',
     hints: ['tell Screw that tidy means put all the balls in the bin', 'Screw, tidy', 'tidy', 'tell Screw to forget tidy'],
     sol: ['tell Screw that tidy means put all the balls in the bin','Screw, tidy'],
@@ -193,7 +176,6 @@ export const LEVELS = [
   },
   {
     id: 'flicker', title: 'Keep the Light On', part: [], par: 2, needsLight: true,
-    brief: 'The lamp here cuts out every few steps, and in the dark Bolt can’t see what to grab. “If” is a one-time check: Bolt tests it now and forgets it. “Whenever” is a standing rule: Bolt re-checks it before every action. Try both and watch the difference.',
     goalText: 'All the balls in the bin',
     hints: ['if the lamp is off, turn it on', 'whenever the lamp is off, turn it on', 'put all the balls in the bin', 'forget rules'],
     sol: ['whenever the lamp is off, turn it on','put all the balls in the bin'],
@@ -204,7 +186,6 @@ export const LEVELS = [
   },
   {
     id: 'sort', title: 'Mystery Balls', part: [], par: 3,
-    brief: 'These balls are wrapped: Bolt only sees a ball’s colour once it is in the gripper. So “put the red balls in the red bin” can’t work — nobody knows yet which ones are red. Give Bolt rules about what it is holding, then let it pick everything up.',
     goalText: 'Every ball in the bin of its own colour',
     hints: ['whenever you are holding a red ball, put it in the red bin', 'whenever you are holding a blue ball, put it in the blue bin', 'pick up every ball', 'pick up a ball'],
     sol: ['whenever you are holding a red ball, put it in the red bin','whenever you are holding a blue ball, put it in the blue bin','pick up every ball'],
@@ -215,7 +196,6 @@ export const LEVELS = [
   },
   {
     id: 'alarm', title: 'Red Means No', part: [], par: 2,
-    brief: 'The red tiles are alarm plates, and Bolt always takes the shortest way — straight across them. “Don’t …” only cancels one order. “Never …” is a prohibition Bolt keeps for good: it plans every route around it.',
     goalText: 'Reach the green pad without touching a red tile',
     hints: ['never step on the red pads', 'go to the green pad', 'don’t go to the red pad', 'go forward until you are next to a red pad'],
     sol: ['never step on the red pads','go to the green pad'],
@@ -226,7 +206,6 @@ export const LEVELS = [
   },
   {
     id: 'doorman', title: 'The Doorman', part: [], par: 2,
-    brief: 'This door swings shut a few steps after it opens, and the button is on Screw’s side. Screw has a Logic Core too — so instead of asking again and again, give Screw a standing rule over the radio and get on with the job.',
     goalText: 'All the balls in the bin',
     hints: ['tell Screw to press the button', 'tell Screw: whenever the door is closed, press the button', 'put all the balls in the bin', 'when the door is open, go to the bin'],
     sol: ['tell Screw: whenever the door is closed, press the button','put all the balls in the bin'],
@@ -237,7 +216,6 @@ export const LEVELS = [
   },
   {
     id: 'glass', title: 'Through the Glass', part: [], par: 2, sight: true,
-    brief: 'From here on Bolt’s camera works like a real eye: walls and closed doors hide what is behind them, and Bolt only knows what it has seen. The dark tiles are places Bolt has not looked at yet. A window blocks the way but not the view.',
     goalText: 'Stand on the green pad',
     hints: ['go to the green pad', 'go to the window', 'what do you see?', 'where is the green pad?'],
     sol: ['go to the window','go to the green pad'],
@@ -247,7 +225,6 @@ export const LEVELS = [
   },
   {
     id: 'peek', title: 'Behind the Door', part: [], par: 2, sight: true,
-    brief: 'Somewhere behind that door is a ball that belongs in the bin — but Bolt can’t act on a thing it has never seen. Open up and look… or leave an order for the moment Bolt first sees it: “when you see …”.',
     goalText: 'The ball in the bin',
     hints: ['put the ball in the bin', 'open the door', 'go through the door', 'when you see a ball, put it in the bin'],
     sol: ['open the door','go through the door','put the ball in the bin'],
@@ -257,7 +234,6 @@ export const LEVELS = [
   },
   {
     id: 'eyes2', title: 'Borrowed Eyes', part: [], par: 2, sight: true,
-    brief: 'Bolt must stand on the pad that has the same colour as the ball — but the ball is in Screw’s room, behind a solid wall with no window. Bolt can’t see it. Screw can. Ask.',
     goalText: 'Stand on the pad with the ball’s colour',
     hints: ['what color is the ball?', 'ask Screw what color the ball is', 'Screw, what do you see?', 'go to the blue pad'],
     sol: (w) => ['ask Screw what color the ball is', `go to the ${w.byKey('o').color} pad`],
@@ -268,7 +244,6 @@ export const LEVELS = [
   },
   {
     id: 'zig', title: 'Crossed Wires', part: [], par: 2,
-    brief: 'Meet the repair-shop robots: each one understands you perfectly, then does something slightly wrong — always in the same way. Zig has no camera, so it must be steered by hand onto the yellow plate that holds the door open. Watch what Zig actually does, find its fault, and use it.',
     goalText: 'Stand on the green pad',
     hints: ['tell Zig to go forward 2', 'tell Zig to turn right', 'Zig, turn left', 'go to the green pad'],
     sol: ['tell Zig to go forward 2','tell Zig to turn left','tell Zig to go forward 2','go to the green pad'],
@@ -279,7 +254,6 @@ export const LEVELS = [
   },
   {
     id: 'blip', title: 'Short Attention', part: [], par: 2,
-    brief: 'Blip is willing and able — arm, camera, even a Coreference Chip — but long orders never seem to arrive whole. Only the red ball belongs in the bin. Read what Blip says it heard.',
     goalText: 'The red ball in the bin, the blue ball left alone',
     hints: ['tell Blip to put the red ball in the bin', 'tell Blip to pick up the red ball', 'Blip, pick up red ball', 'Blip, put it in bin'],
     sol: ['Blip, pick up red ball','Blip, put it in bin'],
@@ -290,7 +264,6 @@ export const LEVELS = [
   },
   {
     id: 'grump', title: 'Contrary Grump', part: [], par: 2,
-    brief: 'Grump can reach the button that opens the door. Grump also has opinions. Ask nicely, ask firmly — and when that fails, think about what Grump does with an order.',
     goalText: 'Stand on the green pad',
     hints: ['tell Grump to press the button', 'Grump, turn left', 'Grump, close the door', 'tell Grump: don’t press the button'],
     sol: ['tell Grump: don’t press the button', 'go to the green pad'],
@@ -301,7 +274,6 @@ export const LEVELS = [
   },
   {
     id: 'echo', title: 'Echo Echo', part: [], par: 2,
-    brief: 'Echo is by the button, and a button is a toggle: press once, the door opens; press again, it closes. Echo is very thorough. There is more than one way to ask for an open door.',
     goalText: 'Stand on the green pad',
     hints: ['tell Echo to press the button', 'Echo, turn left', 'tell Echo to open the door', 'go to the green pad'],
     sol: ['tell Echo to open the door','go to the green pad'],
@@ -312,7 +284,6 @@ export const LEVELS = [
   },
   {
     id: 'rank', title: 'Second From the Left', part: ['rank'], par: 1,
-    brief: 'Five identical balls — no colour to tell them apart. Two are faulty: the second and the third from the left. The Comparator lets Bolt count in order: “the second ball”, “the last ball”, “the third from the right”, “the middle one”. Careful: Bolt counts again every time — once the second ball is gone, the third one has become the new second. Bin the two faulty balls and leave the others alone.',
     goalText: 'Only the 2nd and 3rd balls from the left in the bin',
     hints: ['put the second ball and the third ball in the bin', 'put the second ball in the bin', 'where is the middle ball?', 'go to the third ball from the right', 'pick up the leftmost ball'],
     sol: ['put the second ball and the third ball in the bin'],
@@ -322,7 +293,6 @@ export const LEVELS = [
   },
   {
     id: 'heavy', title: 'Heavyweight', part: [], par: 1,
-    brief: 'Three crates that look exactly alike, but one is much heavier. Bolt has no scale and can’t tell you a weight — but it can compare two things. Ask “is the first crate heavier than the last crate?”, or let Bolt do all the comparing: “the heaviest crate”. Put the heaviest crate on the green pad — the weights change every time.',
     goalText: 'The heaviest crate on the green pad',
     hints: ['put the heaviest crate on the green pad', 'is the first crate heavier than the last crate?', 'which crate is the lightest?', 'how heavy is the middle crate?'],
     sol: ['put the heaviest crate on the green pad'],
@@ -333,7 +303,6 @@ export const LEVELS = [
   },
   {
     id: 'vote', title: 'Majority Rules', part: [], par: 1,
-    brief: 'Red balls and blue balls, a different number every time. If there are more red balls, Bolt must end on the red pad; if there are more blue ones, on the blue pad. Bolt can count — “how many red balls are there?” — and with the Comparator it can compare two counts in one condition.',
     goalText: 'Stand on the pad of the colour with more balls',
     hints: ['if there are more red balls than blue balls, go to the red pad, otherwise go to the blue pad', 'are there more red balls than blue ones?', 'how many red balls are there?'],
     sol: ['if there are more red balls than blue balls, go to the red pad, otherwise go to the blue pad'],
@@ -344,7 +313,6 @@ export const LEVELS = [
   },
   {
     id: 'each', title: 'Each to Its Own', part: [], par: 1,
-    brief: 'Three crates, three pads, three colours. Every crate belongs on the pad of its own colour. “For each crate, …” runs an order once per crate, and “it” is the crate of the moment. To carry its colour over to the pad, invent a word: “coco is its color” makes coco hold that colour — then “the coco pad” is the pad of that colour. Any new word will do.',
     goalText: 'Every crate on the pad of its own colour',
     hints: ['for each crate, coco is its color and put it on the coco pad', 'what is coco?', 'go to the coco pad', 'pick up the coco crate'],
     sol: ['for each crate, coco is its color and put it on the coco pad'],
@@ -354,7 +322,6 @@ export const LEVELS = [
   },
   {
     id: 'sandbox', title: 'Sandbox', part: [], par: 0, sandbox: true, energy: 100,
-    brief: 'Bolt is complete. No goal here — experiment! Stack up long sentences, teach words, switch parts off in the workshop and watch what breaks.',
     goalText: 'Free play',
     hints: ['put every ball except the blue ones in the bin then paint the bin pink', 'is the yellow crate heavier than the red crate?', 'for each ball, put it in the bin', 'if the door is closed, open it and go to the purple pad', 'paint the crate next to the lamp green', 'whenever your energy is below 30, charge', 'party means dance and say woohoo', 'what is in the bin?'],
     map: ['......#....', '.o..c.#..p.', '...l..D....', '.b....#.t..', '..n.u.#..k.', '.R..o.#q...', '...q..#..S.'], dir: 1,
