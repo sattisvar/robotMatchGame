@@ -38,7 +38,7 @@ const SOLUTIONS = {
   rank: [['put the second ball and the third ball in the bin'], ['put the second ball in the bin', 'put the second ball in the bin'], ['put the third ball in the bin then put the second ball in the bin'], ['put the second ball from the left in the bin', 'put the third ball from the right in the bin']],
   heavy: [['put the heaviest crate on the green pad'], ['take the heaviest crate to the green pad']],
   vote: [['if there are more red balls than blue balls, go to the red pad, otherwise go to the blue pad'], ['if there are fewer red balls than blue ones, go to the blue pad, otherwise go to the red pad']],
-  each: [['for each crate, put it on the matching pad'], ['put each crate on the pad of the same color'], ['put every crate on the matching pad'], ['for each crate: pick it up and put it on the same colored pad']],
+  each: [['for each crate, coco is its color and put it on the coco pad'], ['for each crate: tint is the color of it, pick it up, put it on the tint pad'], ['coco is the color of the leftmost crate', 'put the coco crate on the coco pad', 'coco is the color of the yellow crate', 'put the coco crate on the coco pad', 'put the red crate on the red pad']],
   paint: [['piant all the craets blue'], ['paint the nearest crate blue', 'paint the other ones blue']],
 };
 async function play(level, cmds, verbose) {
@@ -116,6 +116,13 @@ const checks = [
   [['which ball is the biggest?'], (w, b, log) => log.at(-1).toLowerCase().includes('blue')],
   [['pick up the bigger ball', 'what are you holding?'], (w, b, log) => log.at(-1).includes('blue big ball')],
   [['if the blue ball is closer than the yellow crate, go to it'], (w) => Math.abs(w.robot.x - 1) + Math.abs(w.robot.y - 3) === 1],
+  // a new word that holds a colour
+  [['coco is the color of the bigger ball', 'what is coco?'], (w, b, log) => log.at(-1).includes('blue')],
+  [['pick up a red ball', 'zaza is its color', 'paint the bin zaza'], (w) => w.byKey('n').color === 'red'],
+  [['coco is the color of the yellow crate', 'paint all the coco things green'], (w) => w.byKey('c').color === 'green'],
+  [['red is its color'], (w, b, log) => log.at(-1).includes('already means something')],
+  [['coco is the color of the lamp'], (w, b, log) => log.at(-1).includes('no colour')],
+  [['put the matching ball in the bin'], (w, b, log) => log.at(-1).includes('[error]')],
   [['open the door', 'pick up the red crate', 'put it on the purple pad'], (w) => w.byKey('k').x === w.byKey('p').x && w.byKey('k').y === w.byKey('p').y],
 ];
 for (const [cmds, fn] of checks) {

@@ -84,7 +84,6 @@ add('closer nearer', 'CMPADJ', 'nearest'); add('farther further', 'CMPADJ', 'far
 add('heavier', 'CMPADJ', 'heaviest'); add('lighter', 'CMPADJ', 'lightest');
 add('bigger larger', 'CMPADJ', 'biggest'); add('smaller', 'CMPADJ', 'smallest');
 add('heavy', 'ADJ', { k: 'abs', v: 'weight' });
-add('matching', 'ADJ', { k: 'same' });
 add('second', 'ORD', 2); add('third', 'ORD', 3); add('fourth', 'ORD', 4); add('fifth', 'ORD', 5); add('sixth', 'ORD', 6);
 add('last', 'ORD', -1); add('middle', 'ORD', 0);
 add('leftmost westernmost', 'EDGE', 'left'); add('rightmost easternmost', 'EDGE', 'right');
@@ -184,8 +183,6 @@ const PHRASES = [
   ['one more time', 'VERB', 'again'], ['same again', 'VERB', 'again'],
   ['go home', 'VERB', 'home'], ['come back', 'VERB', 'home'], ['come home', 'VERB', 'home'], ['return home', 'VERB', 'home'],
   ['for each', 'FOREACH'], ['for every', 'FOREACH'], ['for all', 'FOREACH'],
-  ['of the same color', 'SAME'], ['of the same colour', 'SAME'], ['with the same color', 'SAME'], ['with the same colour', 'SAME'], ['of its color', 'SAME'], ['of its colour', 'SAME'], ['of that color', 'SAME'],
-  ['same colored', 'ADJ', { k: 'same' }], ['same coloured', 'ADJ', { k: 'same' }], ['same color', 'ADJ', { k: 'same' }], ['same colour', 'ADJ', { k: 'same' }],
   ['how heavy', 'WH', 'abs'], ['how big', 'WH', 'abs'], ['how large', 'WH', 'abs'], ['how small', 'WH', 'abs'], ['how light', 'WH', 'abs'],
   ['all of', 'QUANT', 'all'], ['each of', 'QUANT', 'all'], ['a couple of', 'NUM', 2],
 ].map(([p, tag, sem]) => ({ words: p.split(' '), tag, sem: sem === undefined ? p : sem }))
@@ -232,6 +229,10 @@ function spellFix(w) {
   return bd <= max ? best : null;
 }
 
+// "coco is its color" / "coco is the color of the crate": a new word that holds a colour
+const VAR_RE = /\b([a-z]+) is (?:(?:its|their) colou?r|the colou?r of)\b/g;
+export function varNames(text) { return [...text.toLowerCase().matchAll(VAR_RE)].map((m) => m[1]); }
+
 export class ParseError extends Error {
   constructor(msg, at) { super(msg); this.at = at; }
 }
@@ -242,7 +243,9 @@ export function tokenize(text, env = {}) {
   for (const [re, rep] of CONTRACTIONS) s = s.replace(re, rep);
   const raw = s.match(/[a-z]+|\d+|[.,;:!?]/g) || [];
   const notes = [], fixes = [];
+  const vars = new Set([...(env.vars || []), ...varNames(s).filter((n) => !LEX.has(n))]);
   const one = (t) => {
+    if (vars.has(t)) return { text: t, word: t, cands: [{ tag: 'VAR', sem: t }] };
     if (/^\d+$/.test(t)) return { text: t, word: t, cands: [{ tag: 'NUM', sem: +t }] };
     if (/^[,:]$/.test(t)) return { text: t, word: t, cands: [{ tag: 'SEP', sem: ',' }] };
     if (/^[.;!?]$/.test(t)) return { text: t, word: t, cands: [{ tag: 'SEP', sem: '.' }] };
@@ -379,7 +382,7 @@ class Parser {
       while (this.is('SEP', ',') || this.is('SEP', 'then')) this.p++;
       return { act: 'until', cond, body: this.body(false) };
     }
-    // "for each ball, pick it up and put it in the matching bin": the body runs once per thing, "it" is that thing
+    // "for each ball, pick it up and put it in the bin": the body runs once per thing, "it" is that thing
     if (this.is('FOREACH')) {
       this.eat('FOREACH');
       this.need('rank', 'a loop over things (“for each”)');
@@ -543,6 +546,20 @@ class Parser {
     if (this.eat('AGAIN')) { this.need('memory', 'repeating the last command'); return { act: 'again' }; }
     if (this.end || this.is('SEP')) this.fail('That instruction seems to be empty.');
     const start = this.p;
+    if (this.is('VAR') && this.is('AUX', 'is', 1)) {
+      const name = this.eat('VAR').sem; this.eat('AUX');
+      this.need('memory', `the new word “${name}” (it holds a colour)`);
+      const isColor = (k = 0) => this.t[this.p + k] && /^colou?r$/.test(this.t[this.p + k].text);
+      if (this.is('PRON', 'it') && isColor(1)) { const tok = this.t[this.p]; this.p += 2; return { act: 'bind', name, np: { pron: 'it', text: tok.text } }; }
+      this.eat('DET');
+      if (isColor() && this.is('OF', undefined, 1)) {
+        this.p += 2;
+        const np = this.np();
+        if (!np) this.fail(`The colour of what? I found ${this.here()}.`);
+        return { act: 'bind', name, np };
+      }
+      this.fail(`A new word can hold a colour: try “${name} is its color” or “${name} is the color of the crate”.`);
+    }
     if (this.is('NEG') && this.t[this.p].text === 'never') {
       this.p++; this.need('logic', 'a prohibition (“never”)');
       const s = this.p;
@@ -633,6 +650,7 @@ class Parser {
     else if (q === 'abs') { this.eat('AUX'); this.np(); this.eat('AUX'); node = { act: 'query', q: 'abs' }; }
     else if (q === 'seeq') node = { act: 'query', q: 'exists', np: wantNP('Is there a what?') };
     else if (q === 'holdq') node = { act: 'query', q: 'holdq', np: wantNP('Am I holding what?') };
+    else if (q === 'what' && this.is('AUX', 'is', 0) && this.is('VAR', undefined, 1)) { this.eat('AUX'); node = { act: 'query', q: 'var', name: this.eat('VAR').sem }; }
     else if (q === 'what') {
       this.eat('AUX');
       if (this.is('PREP') && REL_PREPS.has(this.cand('PREP').sem)) {
@@ -761,6 +779,7 @@ class Parser {
         const np = obj(`${word} what?`, { noRel: false });
         this.eat('PREP'); this.eat('PART');
         if (this.lenient && (this.end || this.is('SEP'))) return { act: 'paint', np, color: null };
+        if (this.is('VAR')) { const v = this.eat('VAR').sem; this.need('memory', `the word “${v}” (it holds a colour)`); return { act: 'paint', np, color: null, colorVar: v }; }
         if (!this.is('ADJ') || this.cand('ADJ').sem.k !== 'color') this.fail(`${word} it which color? Try “paint the crate blue”. (I found ${this.here()}.)`);
         const color = this.eat('ADJ').sem.v;
         frame((n) => ({ act: 'paint', np: n, color }));
@@ -838,11 +857,11 @@ class Parser {
 
   nounAhead() {
     let k = 1;
-    while (this.is('ADJ', undefined, k) || this.is('SUPER', undefined, k) || this.is('ORD', undefined, k) || this.is('EDGE', undefined, k) || this.is('CMPADJ', undefined, k)) k++;
+    while (this.is('ADJ', undefined, k) || this.is('SUPER', undefined, k) || this.is('ORD', undefined, k) || this.is('EDGE', undefined, k) || this.is('CMPADJ', undefined, k) || this.is('VAR', undefined, k)) k++;
     return this.is('NOUN', undefined, k);
   }
   canStartNP(off = 0) {
-    return ['DET', 'QUANT', 'ADJ', 'NOUN', 'PRON', 'NAME', 'BOT', 'SUPER', 'OTHER', 'NUM', 'EDGE', 'CMPADJ'].some((t) => this.is(t, undefined, off));
+    return ['DET', 'QUANT', 'ADJ', 'NOUN', 'PRON', 'NAME', 'BOT', 'SUPER', 'OTHER', 'NUM', 'EDGE', 'CMPADJ', 'VAR'].some((t) => this.is(t, undefined, off));
   }
   np(opts = {}) {
     const first = this.np1(opts);
@@ -898,6 +917,7 @@ class Parser {
       else if (this.is('SUPER') && !['nearest', 'farthest'].includes(this.cand('SUPER').sem)) { np.super = this.eat('SUPER').sem; got = true; this.need('rank', `“${this.t[this.p - 1].text}” (comparing things)`); }
       else if (this.is('SUPER')) { np.super = this.eat('SUPER').sem; got = true; this.need('spatial', `“${this.t[this.p - 1].text}” (comparing distances)`); }
       else if (this.is('ADJ')) { np.adjs.push(this.eat('ADJ').sem); got = true; }
+      else if (this.is('VAR') && !this.is('AUX', 'is', 1)) { const v = this.eat('VAR').sem; np.adjs.push({ k: 'var', v }); got = true; this.need('memory', `the word “${v}” (it holds a colour)`); }
       else break;
     }
     if (this.is('NOUN')) {
@@ -927,8 +947,6 @@ class Parser {
         np.super = this.eat('SUPER').sem; this.p++;
         np.superRef = this.np1({ noRel: true });
         this.need('spatial', 'comparing distances to something');
-      } else if (this.is('SAME')) {
-        this.eat('SAME'); np.adjs.push({ k: 'same' });
       } else if (!opts.noRel && !np.rel && this.is('PREP') && REL_PREPS.has(this.cand('PREP').sem) && this.canStartNP(1)) {
         const save = this.p;
         const prep = this.eat('PREP').sem;
@@ -961,6 +979,8 @@ const DEFINE = [
 
 export function parse(text, env = {}, depth = 0) {
   const needs = new Map();
+  const taken = varNames(text).find((n) => LEX.has(n));
+  if (taken) { const tk = tokenize(text, env); return { ok: false, tokens: tk.tokens, notes: tk.notes, needs, error: `“${taken}” already means something to me — pick a brand-new word, like “coco is its color”.` }; }
   for (const re of DEFINE) {
     const m = text.match(re);
     if (m && depth === 0 && !(env.bots || []).includes(m[1].toLowerCase())) {
@@ -1014,7 +1034,7 @@ export function describeNP(np) {
   if (np.other) bits.push('other');
   if (np.ord != null) bits.push((np.ord === -1 ? 'last' : np.ord === 0 ? 'middle' : '#' + np.ord) + (np.super ? '' : ' from ' + (np.from || 'left')));
   if (np.super) bits.push(np.super + (np.superRef ? ' to ' + describeNP(np.superRef) : ''));
-  for (const a of np.adjs) bits.push(a.k === 'same' ? 'same-colour-as-current' : `${a.neg ? '¬' : ''}${a.k}=${a.v}`);
+  for (const a of np.adjs) bits.push(a.k === 'var' ? `color=⟨${a.v}⟩` : `${a.neg ? '¬' : ''}${a.k}=${a.v}`);
   bits.push(np.type === 'one' ? '⟨same kind⟩' : np.type === 'any' ? 'thing' : np.type);
   let s = bits.join(' ');
   if (np.rel) s += ` [${np.rel.prep.replace('_', ' ')} → ${describeNP(np.rel.np)}]`;
@@ -1038,7 +1058,8 @@ export function outline(actions, ind = 0) {
       case 'move': lines.push(`${pad}MOVE ${a.dir} ×${a.n}`); break;
       case 'turn': lines.push(`${pad}TURN ${a.dir}${a.n > 1 ? ' ×' + a.n : ''}`); break;
       case 'put': lines.push(`${pad}PUT  object: ${describeNP(a.np)}`, `${pad}     destination: ${a.dest.prep.replace('_', ' ')} → ${describeNP(a.dest.np)}`); break;
-      case 'paint': lines.push(`${pad}PAINT ${describeNP(a.np)} → ${a.color}`); break;
+      case 'paint': lines.push(`${pad}PAINT ${describeNP(a.np)} → ${a.colorVar ? '⟨' + a.colorVar + '⟩' : a.color}`); break;
+      case 'bind': lines.push(`${pad}REMEMBER “${a.name}” := colour of ${describeNP(a.np)}`); break;
       case 'switch': lines.push(`${pad}${a.door ? (a.on ? 'OPEN' : 'CLOSE') : 'SWITCH ' + (a.on ? 'ON' : 'OFF')} ${describeNP(a.np)}`); break;
       case 'query': lines.push(`${pad}QUESTION:${a.q}${a.np ? ' ' + describeNP(a.np) : ''}${a.cond ? ' (' + a.cond.text + ')' : ''}`); break;
       case 'say': lines.push(`${pad}SAY “${a.text}”`); break;

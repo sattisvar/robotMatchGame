@@ -344,10 +344,10 @@ export const LEVELS = [
   },
   {
     id: 'each', title: 'Each to Its Own', part: [], par: 1,
-    brief: 'Three crates, three pads, three colours. Every crate belongs on the pad of its own colour. “For each crate, …” runs an order once per crate — inside it, “it” is the crate of the moment and “the matching pad” is the pad of the same colour.',
+    brief: 'Three crates, three pads, three colours. Every crate belongs on the pad of its own colour. “For each crate, …” runs an order once per crate, and “it” is the crate of the moment. To carry its colour over to the pad, invent a word: “coco is its color” makes coco hold that colour — then “the coco pad” is the pad of that colour. Any new word will do.',
     goalText: 'Every crate on the pad of its own colour',
-    hints: ['for each crate, put it on the matching pad', 'put each crate on the pad of the same color', 'for each crate, go to it and say found one'],
-    sol: ['for each crate, put it on the matching pad'],
+    hints: ['for each crate, coco is its color and put it on the coco pad', 'what is coco?', 'go to the coco pad', 'pick up the coco crate'],
+    sol: ['for each crate, coco is its color and put it on the coco pad'],
     map: ['...........', '.x...y...z.', '...........', '.....R.....', '.p...q...s.'], dir: 0,
     legend: { x: crate('blue'), y: crate('yellow'), z: crate('red'), p: pad('red'), q: pad('blue'), s: pad('yellow') },
     goal: (w) => w.ents.filter((e) => e.type === 'crate').every((c) => !c.held && w.ents.some((p) => p.type === 'pad' && p.color === c.color && p.x === c.x && p.y === c.y)),
