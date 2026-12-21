@@ -321,9 +321,9 @@ export const LEVELS = [
     goal: (w) => w.ents.filter((e) => e.type === 'crate').every((c) => !c.held && w.ents.some((p) => p.type === 'pad' && p.color === c.color && p.x === c.x && p.y === c.y)),
   },
   {
-    id: 'sandbox', title: 'Sandbox', part: [], par: 0, sandbox: true, energy: 100,
+    id: 'sandbox', title: 'Sandbox', part: [], par: 0, sandbox: true, energy: 100, sight: true,
     goalText: 'Free play',
-    hints: ['put every ball except the blue ones in the bin then paint the bin pink', 'is the yellow crate heavier than the red crate?', 'for each ball, put it in the bin', 'if the door is closed, open it and go to the purple pad', 'paint the crate next to the lamp green', 'whenever your energy is below 30, charge', 'party means dance and say woohoo', 'what is in the bin?'],
+    hints: ['put every ball except the blue ones in the bin then paint the bin pink', 'is the yellow crate heavier than the red crate?', 'for each ball, put it in the bin', 'if the door is closed, open it and go through the door', 'paint the crate next to the lamp green', 'whenever your energy is below 30, charge', 'party means dance and say woohoo', 'what is in the bin?'],
     map: ['......#....', '.o..c.#..p.', '...l..D....', '.b....#.t..', '..n.u.#..k.', '.R..o.#q...', '...q..#..S.'], dir: 1,
     legend: { o: ball('red'), b: ball('blue', 'big'), c: { ...crate('yellow'), weight: 12 }, k: crate('red'), l: LAMP, n: BIN, t: PLANT, q: BATT, S: bot('Screw', 0x4dabf7, [...BASE, 'arm', 'sprayer', 'sequencer', 'coref', 'memory', 'radio'], 0), p: pad('purple'), u: { type: 'button', color: 'red', door: 'D' }, D: { type: 'door', color: null, open: false } },
     goal: () => false,
