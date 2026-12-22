@@ -81,6 +81,7 @@ function load(i) {
   $('mission').innerHTML = DOC() + says; $('docsay').innerHTML = says; $('docbtn').innerHTML = DOC();
   // a restart keeps the message folded: it has just been read
   foldDoc(foldedOn === level.id);
+  openDrawer(null);
   runSig = [];
   renderHints();
   lastParse = null; traces = []; heard = [];
@@ -306,10 +307,19 @@ $('prev').addEventListener('click', () => { if (!busy && li > 0) load(li - 1); }
 $('next').addEventListener('click', () => { if (!busy && li < LEVELS.length - 1 && isOpen(li + 1)) load(li + 1); });
 $('reset').addEventListener('click', () => { if (!busy) load(li); });
 $('speed').addEventListener('click', () => { speed = speed === 1 ? 2 : speed === 2 ? 4 : 1; brain.speed = speed; $('speed').textContent = speed + '×'; });
-document.querySelectorAll('.tabs button').forEach((b) => b.addEventListener('click', () => {
-  document.querySelectorAll('.tabs button').forEach((x) => x.classList.toggle('on', x === b));
-  $('brain').hidden = b.dataset.tab !== 'brain'; $('shop').hidden = b.dataset.tab !== 'shop';
-}));
+// Brain view and Workshop live in a drawer over the 3D view, opened by the two icons under the electrons
+function openDrawer(tab) {
+  $('drawer').hidden = !tab;
+  if (tab) { $('brain').hidden = tab !== 'brain'; $('shop').hidden = tab !== 'shop'; $('dtitle').textContent = tab === 'brain' ? '🧠 Brain view' : '🔧 Workshop'; }
+  document.querySelectorAll('#tools button').forEach((x) => { const on = x.dataset.tab === tab; x.classList.toggle('on', on); x.setAttribute('aria-expanded', on); });
+}
+document.addEventListener('click', (e) => {
+  const path = e.composedPath(), icon = path.find((x) => x.dataset && x.dataset.tab);
+  if (icon) return openDrawer(icon.classList.contains('on') ? null : icon.dataset.tab);
+  // it stays open while the player types and sends, so the brain can be watched at work
+  if (path.includes($('dclose')) || !path.some((x) => x.id === 'drawer' || x.id === 'form' || x.id === 'hints')) openDrawer(null);
+});
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') openDrawer(null); });
 
 window.__bolt = { submit, load, get world() { return world; }, get brain() { return brain; }, install, get busy() { return busy; } };
 platform.init().then(() => {
