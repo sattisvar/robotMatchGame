@@ -239,14 +239,53 @@ export class ParseError extends Error {
   constructor(msg, at) { super(msg); this.at = at; }
 }
 
+// ---------- quoted radio messages: tell Nail "switch on the lamp" and go backward
+// Quotes right after a robot's name group the message: what follows the closing quote is for me again.
+// Each message becomes one token, so nothing inside it is parsed here. Other quotes stay plain decoration.
+const isLetter = (c) => !!c && /[a-z]/i.test(c);
+function closeQuote(s, i) {
+  const q = s[i];
+  if (q === '“' || q === '«') {
+    const close = q === '“' ? '”' : '»';
+    let depth = 0;
+    for (let j = i; j < s.length; j++) { if (s[j] === q) depth++; else if (s[j] === close && !--depth) return j; }
+    return s.indexOf(q === '“' ? '"' : close, i + 1);
+  }
+  if (q === '"' || q === '”') { for (let j = i + 1; j < s.length; j++) if (s[j] === '"' || s[j] === '”') return j; return -1; }
+  // a single quote closes only at the end of a word, so “don't” doesn't end the message
+  for (let j = i + 1; j < s.length; j++) if ((s[j] === "'" || s[j] === '’') && !isLetter(s[j + 1])) return j;
+  return -1;
+}
+export function cutQuotes(text, env = {}) {
+  const msgs = [], names = [...(env.bots || []), 'everyone', 'everybody'];
+  let open = false;
+  if (!env.bots || !env.bots.length) return { text, msgs, open };
+  const re = new RegExp(`\\b(?:${names.join('|')})\\b\\s*[,:]?\\s*(?:(?:to|that)\\s*[,:]?\\s*)?(?=["“”«'‘])`, 'gi');
+  let out = '', at = 0, m;
+  while ((m = re.exec(text))) {
+    const i = m.index + m[0].length;
+    if (i <= at && at) continue;
+    const j = closeQuote(text, i);
+    if (j < 0) { open = true; break; }
+    const body = text.slice(i + 1, j).trim(), stop = /[.!?]$/.test(body) ? ' .' : '';
+    out += text.slice(at, i) + ` \u0001${msgs.length}\u0001${stop} `;
+    msgs.push({ raw: text.slice(i, j + 1), body: body.replace(/[\s,.!;]+$/, '') });
+    at = re.lastIndex = j + 1;
+  }
+  return { text: out + text.slice(at), msgs, open };
+}
+
 // ---------- stage 1-4: text -> tagged tokens
 export function tokenize(text, env = {}) {
-  let s = text.toLowerCase().replace(/[’`]/g, "'");
+  const cut = cutQuotes(text, env);
+  let s = cut.text.toLowerCase().replace(/[’`]/g, "'");
   for (const [re, rep] of CONTRACTIONS) s = s.replace(re, rep);
-  const raw = s.match(/[a-z]+|\d+|[.,;:!?]/g) || [];
+  const raw = s.match(/\u0001\d+\u0001|[a-z]+|\d+|[.,;:!?]/g) || [];
   const notes = [], fixes = [];
   const vars = new Set([...(env.vars || []), ...varNames(s).filter((n) => !LEX.has(n))]);
+  if (cut.open) notes.push('A quote was opened but never closed — I took the message to run to the end of the sentence');
   const one = (t) => {
+    if (t[0] === '\u0001') { const q = cut.msgs[+t.slice(1, -1)]; return { text: q.raw, word: q.raw, cands: [{ tag: 'QUOTE', sem: q.body }] }; }
     if (vars.has(t)) return { text: t, word: t, cands: [{ tag: 'VAR', sem: t }] };
     if (/^\d+$/.test(t)) return { text: t, word: t, cands: [{ tag: 'NUM', sem: +t }] };
     if (/^[,:]$/.test(t)) return { text: t, word: t, cands: [{ tag: 'SEP', sem: ',' }] };
@@ -598,12 +637,24 @@ class Parser {
       while (this.is('SEP', ',')) this.p++;
       if (this.is('PREP', 'to') || (this.t[this.p] && this.t[this.p].text === 'that' && !(this.is('NOUN', undefined, 1) && !this.t[this.p + 1].fixedFrom))) this.p++;
       while (this.is('SEP', ',')) this.p++;
+      // quotes mark exactly where the message ends; the rest of the sentence is mine
+      if (this.is('QUOTE')) {
+        const body = this.eat('QUOTE').sem;
+        if (!body) this.fail(`Tell ${bot} what? The quotes are empty.`);
+        this.need('radio', `a message for another robot (“${bot}”)`);
+        this.notes.push(`Quoted message: only “${body}” goes to ${bot}; what follows is for me`);
+        // inside quotes I am the one speaking, so “to me” is me
+        return { act: 'tell', bot, quoted: true, text: body.replace(/\b(to|near|by|behind|beside|of|from|towards?) me\b/gi, '$1 @sender') };
+      }
       // the message runs to the end of the sentence, or until another robot is addressed
       const s = this.p;
+      // “…, whenever the door is open, tell Screw to …”: the comma after the condition doesn't end the message
+      let lead = this.t[s] && /^(if|when|whenever|while|unless|until|as soon as)$/.test(this.t[s].text);
       let e = s;
       for (; e < this.t.length; e++) {
         const at = (tag, sem, k) => this.t[e + k] && this.t[e + k].cands.some((c) => c.tag === tag && (sem === undefined || c.sem === sem));
         if (at('SEP', '.', 0)) break;
+        if (lead && at('SEP', ',', 0)) { lead = false; continue; }
         if (at('SEP', undefined, 0)) { let k = 1; while (at('SEP', undefined, k) || at('FILLER', undefined, k)) k++; if (at('BOT', undefined, k) || (at('VERB', 'tell', k) && at('BOT', undefined, k + 1))) break; }
       }
       if (e === s) this.fail(`Tell ${bot} what? Try “tell ${bot} to press the button”.`);
@@ -982,7 +1033,7 @@ const DEFINE = [
 
 export function parse(text, env = {}, depth = 0) {
   const needs = new Map();
-  const taken = varNames(text).find((n) => LEX.has(n));
+  const taken = varNames(cutQuotes(text, env).text).find((n) => LEX.has(n));
   if (taken) { const tk = tokenize(text, env); return { ok: false, tokens: tk.tokens, notes: tk.notes, needs, error: `“${taken}” already means something to me — pick a brand-new word, like “coco is its color”.` }; }
   for (const re of DEFINE) {
     const m = text.match(re);
