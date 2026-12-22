@@ -356,9 +356,11 @@ ok([1, 2, 3].every((n) => docWin('steps', n).length > 5), 'Doc reacts to a win')
   ok(r.log.at(-1).includes('I obey everyone.'), 'command: obey everyone clears them: ' + r.log.at(-1));
   r = await play(cc, ['Nail, tell Zig to go forward']);
   ok(r.log.join(' ').includes('I GIVE orders'), 'command: Zig obeys nobody');
-  // “obey only me” in indirect speech is the player: what counts is who started the order, not who passes it on
-  r = await tries(['tell Nail to tell Screw to obey only me', GO], true, 'only orders that come from the player');
-  ok(r.log.join(' ').includes("No, Nail. That order doesn't come from the player"), 'command: Screw refuses what Zig started, even through Nail');
+  // “obey only me” in indirect speech is the player, who can never radio a helper: that locks everyone out
+  r = await tries(['tell Nail to tell Screw to obey only me', GO], false, 'obey only the player locks Screw');
+  ok(r.log.at(-1).includes('No, Nail. I only obey the player, and you are not the player'), 'command: Screw explains the lock-out: ' + r.log.at(-1));
+  r = await tries(['tell Nail to obey only me', GO, 'Nail, obey everyone'], false, 'obey only the player locks Nail for good');
+  ok(r.log.at(-1).includes('No, Bolt. I only obey the player'), 'command: Nail refuses my robot too: ' + r.log.at(-1));
   // direct speech: you = the robot named, me = Bolt; indirect speech: you = Bolt, me = the player
   for (const [cmd, who, says] of [
     ['Nail, obey only me', 'Nail', 'I only obey Bolt'], ['tell Nail to obey only you', 'Nail', 'I only obey Bolt'], ['tell Nail "obey only me"', 'Nail', 'I only obey Bolt'],
