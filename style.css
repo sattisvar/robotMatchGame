@@ -41,7 +41,7 @@ main { flex: 1; display: flex; min-height: 0; }
 #install small { display: block; font-weight: 500; opacity: .8; }
 @keyframes pulse { 50% { transform: scale(1.04); } }
 #win, #levels, #naming { position: absolute; inset: 0; background: #0d1020d9; display: flex; align-items: center; justify-content: center; padding: 16px; z-index: 5; }
-#win[hidden], #levels[hidden], #naming[hidden], #install[hidden], #bubble[hidden] { display: none; }
+#win[hidden], #levels[hidden], #naming[hidden], #install[hidden], #bubble[hidden], #mission[hidden], #docbtn[hidden], #docsay[hidden] { display: none; }
 .card { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 22px 26px; max-width: 460px; width: 100%; text-align: center; max-height: 100%; overflow: auto; }
 .card h2 { margin: 0 0 6px; } .stars { font-size: 38px; letter-spacing: 6px; color: var(--ask); } .stars i { color: #444b6e; font-style: normal; }
 .card .primary { background: var(--accent); color: #1b1f33; border: 0; font-weight: 700; padding: 10px 20px; margin: 12px 4px 0; }
@@ -56,6 +56,13 @@ main { flex: 1; display: flex; min-height: 0; }
 .lvlgrid button { text-align: left; } .lvlgrid button[disabled] { opacity: .4; cursor: not-allowed; } .lvlgrid small { color: var(--ask); display: block; }
 aside { flex: 1; min-width: 330px; max-width: 480px; display: flex; flex-direction: column; background: var(--panel); border-left: 1px solid var(--line); min-height: 0; }
 #mission { padding: 12px 14px 8px; border-bottom: 1px solid var(--line); display: flex; gap: 12px; align-items: flex-start; }
+#mission { cursor: pointer; }
+/* Doc folded away: her portrait in the corner, her words in a speech bubble */
+#docbtn { position: absolute; left: 12px; bottom: 12px; padding: 0; border: 0; border-radius: 50%; background: none; line-height: 0; box-shadow: 0 4px 16px #0008; }
+#docbtn img.doc { width: 60px; height: 60px; border-color: var(--accent); }
+#install:not([hidden]) ~ #docbtn { bottom: 92px; }
+#docsay { position: absolute; z-index: 4; left: 84px; bottom: 16px; width: min(420px, calc(100% - 96px)); max-height: calc(100% - 32px); overflow-y: auto; box-sizing: border-box; background: #fff; color: #1b1f33; padding: 12px 14px; border-radius: 14px 14px 14px 3px; box-shadow: 0 8px 28px #0009; cursor: pointer; }
+#docsay h3 { margin: 2px 0 4px; font-size: 16px; } #docsay p { margin: 0; font-size: 13.5px; line-height: 1.45; } #docsay .chapter { display: block; color: #b4530a; }
 #mission > div { flex: 1; min-width: 0; } .chapter { color: var(--accent); font-size: 10.5px; letter-spacing: 1px; text-transform: uppercase; }
 img.doc { width: 76px; height: 76px; flex: none; border-radius: 50%; background: radial-gradient(circle at 50% 35%, #3a4580, #1a1f38); border: 2px solid var(--line); object-fit: cover; }
 img.doc.small { width: 44px; height: 44px; }
@@ -116,6 +123,7 @@ img.doc.small { width: 44px; height: 44px; }
   #stage { flex: 1.1; height: auto; }
   aside { flex: 1; min-width: 0; max-width: 50%; border-left: 1px solid var(--line); border-top: 0; }
   #goal { top: 6px; left: 6px; right: 130px; gap: 5px; font-size: 12px; } #wallet { top: 5px; right: 6px; gap: 5px; } #wallet .coins { font-size: 14px; padding: 3px 10px; } #helpbtn { width: 32px; height: 32px; font-size: 16px; } .helpmenu { top: 38px; max-height: calc(100dvh - 100px); overflow: auto; } #goal .pill { padding: 2px 9px; }
+  #docbtn { left: 8px; bottom: 8px; } #docbtn img.doc { width: 44px; height: 44px; } #docsay { left: 60px; bottom: 10px; width: calc(100% - 68px); max-height: calc(100% - 20px); padding: 8px 11px; } #docsay p { font-size: 12.5px; line-height: 1.35; }
   #mission { padding: 5px 10px 4px; gap: 8px; } #mission h3 { font-size: 13.5px; margin: 0; } img.doc { width: 40px; height: 40px; } .chapter { display: none; } img.doc.small { width: 32px; height: 32px; }
   #mission p { font-size: 12px; line-height: 1.35; max-height: 2.7em; overflow-y: auto; }
   #log { padding: 5px 10px; gap: 4px; min-height: 36px; } .msg { font-size: 12.5px; padding: 3px 8px; }
@@ -131,5 +139,6 @@ img.doc.small { width: 44px; height: 44px; }
 /* on-screen keyboard open (very little height left): keep only the conversation and the input */
 @media (max-height: 300px) {
   header, #mission, #hints, .tabs, .tab { display: none; }
+  #docbtn[hidden] { display: block; } #docbtn img.doc { width: 36px; height: 36px; }
   #log { min-height: 0; }
 }
