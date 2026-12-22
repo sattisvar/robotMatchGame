@@ -151,7 +151,7 @@ function install(p, on = true) {
   view.syncParts(); view.event(on ? 'happy' : 'sad');
   log(on ? `${PARTS[p].icon} ${PARTS[p].name} installed. ${PARTS[p].desc} Try: ${PARTS[p].try}` : `${PARTS[p].icon} ${PARTS[p].name} removed.`, 'sys');
   renderInstall(); renderShop();
-  if (on) $('input').focus();
+  if (on && $('mission').hidden) $('input').focus(); // while Doc's message is open, let the player read it first
 }
 function renderShop() {
   const avail = availableParts();
@@ -255,7 +255,12 @@ function wipe() {
   $('levels').hidden = true; load(0); askName();
 }
 
-$('mission').addEventListener('click', () => foldDoc(true));
+// Doc makes room as soon as the player gets going: a tap on her message, the message field, or moving the camera
+const makeRoom = () => { if (!$('mission').hidden) foldDoc(true); };
+$('mission').addEventListener('click', makeRoom);
+for (const ev of ['focus', 'click', 'input']) $('input').addEventListener(ev, makeRoom);
+$('view').addEventListener('pointermove', (e) => { if (e.buttons) makeRoom(); });
+$('view').addEventListener('wheel', makeRoom, { passive: true });
 document.addEventListener('click', (e) => { docSay(!!e.target.closest('#docbtn') && $('docsay').hidden); });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') docSay(false); });
 $('form').addEventListener('submit', (e) => { e.preventDefault(); const v = $('input').value; $('input').value = ''; submit(v); });
@@ -294,8 +299,7 @@ $('nameform').addEventListener('submit', (e) => {
   save.named = true; // the name is chosen once; only erasing all progress asks again
   persist();
   $('naming').hidden = true;
-  if (!busy) load(li);
-  $('input').focus();
+  if (!busy) load(li); // the field is not focused here, so Doc's first message stays open
 });
 $('levelbtn').addEventListener('click', showLevels);
 $('prev').addEventListener('click', () => { if (!busy && li > 0) load(li - 1); });
