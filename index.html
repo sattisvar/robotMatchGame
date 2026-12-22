@@ -32,6 +32,15 @@
       <div id="install" hidden></div>
       <button id="docbtn" title="What did Doc say?" aria-label="Show Doc’s message" aria-expanded="false" aria-controls="docsay" hidden></button>
       <div id="docsay" hidden></div>
+      <div id="tools">
+        <button type="button" data-tab="brain" title="Brain view: how your sentence is understood" aria-label="Brain view" aria-expanded="false">🧠</button>
+        <button type="button" data-tab="shop" title="Workshop: your robot’s parts" aria-label="Workshop" aria-expanded="false">🔧</button>
+      </div>
+      <div id="drawer" hidden>
+        <div class="dhead"><b id="dtitle"></b><button type="button" id="dclose" title="Close" aria-label="Close">✕</button></div>
+        <div id="brain" class="tab"></div>
+        <div id="shop" class="tab" hidden></div>
+      </div>
       <div id="win" hidden></div>
       <div id="levels" hidden></div>
       <div id="naming" hidden>
@@ -52,9 +61,6 @@
         <button id="send">Send</button>
       </form>
       <div id="hints"></div>
-      <div class="tabs"><button data-tab="brain" class="on">🧠 Brain view</button><button data-tab="shop">🔧 Workshop</button></div>
-      <div id="brain" class="tab"></div>
-      <div id="shop" class="tab" hidden></div>
     </aside>
   </main>
 </div>
