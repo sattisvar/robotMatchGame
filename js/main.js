@@ -77,13 +77,25 @@ function load(i) {
   $('log').innerHTML = ''; $('win').hidden = true; $('levels').hidden = true; $('bubble').hidden = true;
   $('levelbtn').textContent = `${level.sandbox ? '∞' : level.bonus ? '★ Bonus' : li + 1 + '/' + SB} · ${level.title} ▾`;
   const [chapter, brief] = STORY[level.id];
-  $('mission').innerHTML = `${DOC()}<div><small class="chapter">${esc(CHAPTERS[chapter])}</small><h3>${esc(level.title)}</h3><p>${esc(nm(brief))}</p></div>`;
+  const says = `<div><small class="chapter">${esc(CHAPTERS[chapter])}</small><h3>${esc(level.title)}</h3><p>${esc(nm(brief))}</p></div>`;
+  $('mission').innerHTML = DOC() + says; $('docsay').innerHTML = says; $('docbtn').innerHTML = DOC();
+  // a restart keeps the message folded: it has just been read
+  foldDoc(foldedOn === level.id);
   runSig = [];
   renderHints();
   lastParse = null; traces = []; heard = [];
   renderGoal(); renderInstall(); renderShop(); renderBrain();
   log(level.part.length ? `New part${level.part.length > 1 ? 's' : ''} delivered! Install ${level.part.length > 1 ? 'them' : 'it'} to continue.` : 'Type an instruction in plain English.', 'sys');
 }
+// Doc's message is open when a mission starts and folds into her portrait on the first instruction
+let foldedOn = null;
+function foldDoc(folded) {
+  foldedOn = folded ? level.id : null;
+  $('mission').hidden = folded; $('docbtn').hidden = !folded;
+  docSay(false);
+  $('log').scrollTop = $('log').scrollHeight;
+}
+function docSay(open) { $('docsay').hidden = !open; $('docbtn').setAttribute('aria-expanded', open); }
 // Mission 5 onward: the suggestions are cut into phrases to assemble. Clues and solutions cost electrons.
 function renderHints() {
   const frag = li >= 4 && !level.sandbox, tier = save.clues[level.id] || 0;
@@ -168,6 +180,7 @@ async function submit(text) {
   if (level.part.some((p) => !world.parts.has(p)) && world.parts.size === 0) { log(`Install the new part first — ${botName()} is just a box right now!`, 'sys'); return; }
   busy = true; $('form').classList.add('busy');
   history.push(text); hpos = history.length;
+  foldDoc(true);
   log(text, 'you');
   setPlaying(true);
   const e0 = world.robot.energy;
@@ -242,6 +255,9 @@ function wipe() {
   $('levels').hidden = true; load(0); askName();
 }
 
+$('mission').addEventListener('click', () => foldDoc(true));
+document.addEventListener('click', (e) => { docSay(!!e.target.closest('#docbtn') && $('docsay').hidden); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') docSay(false); });
 $('form').addEventListener('submit', (e) => { e.preventDefault(); const v = $('input').value; $('input').value = ''; submit(v); });
 $('input').addEventListener('keydown', (e) => {
   if (e.key === 'ArrowUp' && hpos > 0) { $('input').value = history[--hpos]; e.preventDefault(); }
