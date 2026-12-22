@@ -54,6 +54,7 @@ export const STORY = {
   parade: ['encore', 'The crowd wants an encore! Three robots, three dressing rooms, three balls — and I want them all in the bin, with the helpers marching out together. A green plate opens only Bolt’s door. The blue plate on the stage opens every door, but only while someone stands on it — and from down there Bolt’s radio no longer reaches the rooms. So teach everyone their rule first.'],
   lift: ['encore', 'Packing up after the fair — and my lucky ball is still on the mezzanine! The lift has no buttons inside, a design I now regret: the red button down here sends it up, the blue one up there sends it down, and neither can be reached from the lift. One robot cannot do this. I am not sure two can. And remember: Bolt takes orders from you alone — never from another robot.'],
   airlock: ['encore', 'Clean-room rules: three balls to bring across my airlock, where only one door is ever open. Nail sits in the booth with the button. The trick is telling Nail when to stop listening! Put the message in quotes — tell Nail "press the button" — and whatever follows is for Bolt again. Can you say the whole job in one breath?'],
+  obey: ['encore', 'Remember Zig? I mended the wiring, but not the manners! Zig has found a radio and shouts orders at everybody — and my robots are far too polite to refuse. Screw is out of your reach, so everything goes through Nail. Decide who obeys whom: “never obey …” or “obey only …”. And think about who Nail listens to!'],
 };
 
 // what Doc says when a mission is won, by number of stars

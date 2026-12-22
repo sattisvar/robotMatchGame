@@ -46,7 +46,7 @@ export class World {
         const d = ch === '=' ? { type: 'window', color: null } : def.legend[ch];
         if (!d) throw new Error('bad map char ' + ch);
         if (d.type === 'robot') {
-          this.others.push({ id: 'bot:' + d.name.toLowerCase(), type: 'robot', key: ch, fault: d.fault || null, name: def.alias?.[d.name] || d.name, tint: d.tint, x, y, dir: d.dir ?? 2, holding: null, energy: null, parts: new Set(d.parts), home: { x, y }, known: new Set(), cells: new Set() });
+          this.others.push({ id: 'bot:' + d.name.toLowerCase(), type: 'robot', key: ch, fault: d.fault || null, rogue: d.rogue || null, name: def.alias?.[d.name] || d.name, tint: d.tint, x, y, dir: d.dir ?? 2, holding: null, energy: null, parts: new Set(d.parts), home: { x, y }, known: new Set(), cells: new Set() });
           return;
         }
         this.ents.push({ id: id++, key: ch, x, y, color: null, ...d, ...(d.type === 'bin' ? { contents: [] } : {}) });
@@ -131,7 +131,7 @@ export class World {
     this.reacting = true;
     let n = 0;
     // robots whose rules fire at the same moment all move at once
-    try { n = (await Promise.all(this.all().filter((b) => b !== actor && b.brain && b.brain.ctx.rules.length).map((b) => b.brain.idle()))).reduce((a, x) => a + x, 0); } finally { this.reacting = false; }
+    try { n = (await Promise.all(this.all().filter((b) => b !== actor && b.brain && (b.rogue || b.brain.ctx.rules.length)).map((b) => (b.rogue ? b.brain.sabotage() : b.brain.idle())))).reduce((a, x) => a + x, 0); } finally { this.reacting = false; }
     return n;
   }
   path(goal, ignore, r = this.robot, avoid = null) {
@@ -174,7 +174,7 @@ export class Brain {
       parsed: (p) => h.parsed?.(p, me), energy: (...a) => h.energy?.(...a), tick: h.tick ? (ms) => h.tick(ms) : null,
       beforeRun: () => h.beforeRun?.(),
     };
-    this.ctx = { lastEnts: [], lastPlace: null, lastType: null, macros: {}, names: {}, vars: {}, lastCommand: null, pending: null, rules: [], forbids: [] };
+    this.ctx = { lastEnts: [], lastPlace: null, lastType: null, macros: {}, names: {}, vars: {}, lastCommand: null, pending: null, rules: [], forbids: [], acl: { only: null, never: new Set() } };
     this.dead = false;
     this.main = robot === world.robot;
     this.stats = { commands: 0, asked: new Set(), macroUsed: false, taught: 0, clarified: 0, used: new Set() };
@@ -224,7 +224,7 @@ export class Brain {
   need(p, why) { this.stats.used.add(p); if (!this.has(p)) throw new RobotError(`${why} — but I have no ${PARTS[p].name} ${PARTS[p].icon} installed.`); }
   out(text, kind = 'info') { this.hooks.say?.(text, kind); }
   trace(text) { this.hooks.trace?.(text); }
-  async tick(ms = 220) { this.w.update(); if (this.hooks.tick) await this.hooks.tick(ms / (this.w.robot.brain?.speed || this.speed)); await this.w.react(this.r); this.w.update(); }
+  async tick(ms = 220) { this.w.update(); if (this.hooks.tick) await this.hooks.tick(ms / (this.w.robot.brain?.speed || this.speed)); await this.w.react(this.r); this.w.update(); if (this.preempted) { const by = this.preempted; this.preempted = null; throw new RobotError(`${by.name} gave me a new order, so I stopped what I was doing.`); } }
   speak(text) { this.need('speaker', 'I worked out an answer'); this.spend(COST.speak, 'speaking'); this.out(text, 'speech'); }
   // pay for an action; refuses if the robot can't afford it, shuts down at zero
   spend(n, what) {
@@ -741,7 +741,7 @@ export class Brain {
           for (const t of ts) this.hooks.event?.('radio', t);
           this.hooks.say?.(msg, 'radio:' + ts.map((b) => b.name).join(' & '));
           await this.tick(350);
-          const res = await Promise.all(ts.map((t) => t.brain.command(msg)));
+          const res = await Promise.all(ts.map((t) => t.brain.command(msg, r)));
           if (res.some((x) => x !== 'ok')) throw new Quiet('error');
           c.lastEnts = ts;
           break;
@@ -758,7 +758,7 @@ export class Brain {
         this.hooks.event?.('radio', t);
         this.hooks.say?.(msg, 'radio:' + t.name);
         await this.tick(350);
-        const res = await t.brain.command(msg);
+        const res = await t.brain.command(msg, r);
         if (res === 'ask') { c.relay = t; throw new Quiet('ask'); }
         if (res !== 'ok') throw new Quiet('error');
         c.lastEnts = [t];
@@ -823,6 +823,16 @@ export class Brain {
         this.out(`Learned a new word! From now on “${a.name}” means “${a.body}”.`);
         this.hooks.event?.('happy');
         break;
+      case 'access': {
+        if (this.main) { this.out('I already take orders from you alone — no robot can command me.'); break; }
+        const acl = c.acl, who = a.who.map((n) => (n === 'me' ? (this.speaker || w.robot).name.toLowerCase() : n));
+        if (who.includes('everyone')) { acl.only = a.mode === 'never' ? new Set() : null; acl.never.clear(); }
+        else if (a.mode === 'only') { acl.only = new Set(who); acl.never.clear(); }
+        else for (const n of who) { if (a.mode === 'never') { acl.never.add(n); acl.only?.delete(n); } else { acl.never.delete(n); acl.only?.add(n); } }
+        this.out(`Access rule saved: ${acl.only && !acl.only.size ? 'I obey nobody' : this.aclText()}.`);
+        this.hooks.event?.('happy');
+        break;
+      }
       case 'forget':
         if (/^rules?$/.test(a.name)) { c.rules = []; c.forbids = []; this.out('All rules and prohibitions forgotten.'); }
         else if (c.macros[a.name]) { delete c.macros[a.name]; this.out(`Forgot “${a.name}”.`); }
@@ -927,6 +937,7 @@ export class Brain {
       case 'see': this.need('camera', "I can't see a thing"); return this.speak(`I see ${this.listing(w.ents.filter((e) => !e.inBin && (!w.def.sight || w.sees(r, e.x, e.y)))) || 'nothing'}${((bots) => (bots.length ? ' — and ' + bots.map((b) => b.name).join(' and ') : ''))(w.all().filter((b) => b !== r && (!w.def.sight || w.sees(r, b.x, b.y))))}.${((bots) => (bots.length ? ` I can't see ${bots.map((b) => b.name).join(' or ')}, but my radio picks ${bots.length > 1 ? 'them' : 'it'} up.` : ''))(w.all().filter((b) => b !== r && w.def.sight && !w.sees(r, b.x, b.y) && w.hears(r, b)))}`);
       case 'hear': { this.need('radio', "I can't sense other robots"); const bots = w.others.filter((b) => w.hears(r, b)), far = w.others.filter((b) => !w.hears(r, b)); return this.speak(bots.length ? `My radio picks up ${bots.map((b) => `${b.name} (${Math.max(Math.abs(b.x - r.x), Math.abs(b.y - r.y))} tiles away)`).join(' and ')}.${far.length ? ' Others may be out of range.' : ''}` : 'My radio is silent — no robot in range.'); }
       case 'holding': return this.speak(r.holding ? `I'm holding ${this.desc(r.holding)}.` : 'My gripper is empty.');
+      case 'obey': return this.speak(this.main ? 'I obey you, and nobody else.' : this.aclText() + '.');
       case 'who': return this.speak(`I'm ${this.name}, a robot built from ${r.parts.size} part${r.parts.size === 1 ? '' : 's'}. I understand language with hand-made rules — no neural network inside!`);
       case 'energy': return this.speak(r.energy == null ? "I'm plugged into the wall here — unlimited energy." : `I have ${r.energy - COST.speak} of ${MAX_ENERGY} kWh left${r.energy - COST.speak < 30 ? ' — I should charge soon!' : '.'}`);
       case 'whereami': return this.speak(`I'm at column ${r.x + 1}, row ${r.y + 1}, facing ${DIRS[r.dir].name}.`);
@@ -936,6 +947,11 @@ export class Brain {
   async runList(list) { for (const a of list) await this.exec(a); }
 
   async run(actions) {
+    if (!this.running) this.preempted = null;
+    this.running = (this.running || 0) + 1;
+    try { return await this.runAll(actions); } finally { this.running--; }
+  }
+  async runAll(actions) {
     for (let i = 0; i < actions.length; i++) {
       try { await this.exec(actions[i]); } catch (e) {
         if (e instanceof Quiet) return e.status;
@@ -972,9 +988,42 @@ export class Brain {
     });
     return walk(actions);
   }
-  // entry point: one line typed by the player
-  async command(text) {
+  // access rules: whose radio orders do I follow?
+  obeys(from) { const a = this.ctx.acl, n = from.name.toLowerCase(); return a.only ? a.only.has(n) : !a.never.has(n); }
+  aclText() { const a = this.ctx.acl, names = (set) => [...set].map((n) => this.w.bot(n)?.name || n).join(' and '); return a.only ? `I only obey ${names(a.only)}` : a.never.size ? `I obey everyone except ${names(a.never)}` : 'I obey everyone'; }
+  // a saboteur: whenever its target grabs something, it orders it to let go — first directly, then through whoever still listens
+  async sabotage() {
+    const w = this.w, r = this.r, target = w.byKey(r.rogue);
+    if (!target.holding) { this.armed = true; return 0; }
+    if (this.armed === false) return 0;
+    this.armed = false;
+    const thing = target.holding.type, order = async (t, msg) => {
+      this.trace(`Radio: ${this.name} → ${t.name}: “${msg}”`);
+      this.hooks.event?.('radio', t);
+      this.hooks.say?.(msg, 'radio:' + t.name, r);
+      if (this.hooks.tick) await this.hooks.tick(700 / (w.robot.brain?.speed || 1));
+      return t.brain.command(msg, r);
+    };
+    const reach = (t) => Math.max(Math.abs(t.x - r.x), Math.abs(t.y - r.y)) <= w.radioRange;
+    if (reach(target) && (await order(target, `drop the ${thing}`)) !== 'refused') { this.out('Hee hee! Butterfingers!'); return 1; }
+    for (const t of w.others) {
+      if (t === r || t === target || !reach(t)) continue;
+      if ((await order(t, `tell ${target.name} to drop the ${thing}`)) !== 'refused') { if (!target.holding) this.out(`Ha! ${target.name} won't listen to me — but ${t.name} does!`); return 1; }
+    }
+    this.out('Bah! Nobody listens to me any more.');
+    return 1;
+  }
+  // entry point: one line typed by the player, or radioed by another robot
+  async command(text, from = null) {
+    if (from) {
+      if (this.r.rogue) { this.out(`Ha! I don't take orders from ${from.name}. I GIVE orders!`, 'error'); return 'refused'; }
+      if (!this.obeys(from)) { this.out(`No, ${from.name}. ${this.aclText()} now.`, 'error'); this.hooks.event?.('error'); return 'refused'; }
+      this.speaker = from;
+    }
+    // an order that arrives while I am busy replaces what I was doing
+    const interrupts = from && this.w.reacting && this.running;
     const res = await this.listen(text);
+    if (interrupts) this.preempted = from;
     // afterwards every robot gets to react to the new situation until things settle
     if (this.main && !this.dead) for (let i = 0; i < 4; i++) { if (!(await this.w.react(null))) break; }
     return res;
@@ -990,7 +1039,7 @@ export class Brain {
     const c = this.ctx, env = { macros: this.has('memory') ? c.macros : {}, names: this.has('memory') ? c.names : {}, vars: Object.keys(c.vars), robotName: /^[a-z]+$/i.test(this.name) ? this.name.toLowerCase() : null,
       bots: this.w.all().filter((b) => b !== this.r && /^[a-z]+$/i.test(b.name)).map((b) => b.name.toLowerCase()) };
     // a helper robot asked “which one?” — the answer goes to it
-    if (c.relay) { const t = c.relay; c.relay = null; if (t.brain.ctx.pending) return t.brain.command(text); }
+    if (c.relay) { const t = c.relay; c.relay = null; if (t.brain.ctx.pending) return t.brain.command(text, this.r); }
     if (c.pending) {
       const frag = parseFragment(text, env);
       const pend = c.pending; c.pending = null;
