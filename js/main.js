@@ -238,7 +238,7 @@ function showWipe() {
   $('wipeword').addEventListener('input', (e) => { $('wipeyes').disabled = e.target.value.trim().toUpperCase() !== 'ERASE'; });
 }
 function wipe() {
-  save = fresh(); save.named = true; persist();
+  save = fresh(); persist();
   $('levels').hidden = true; load(0); askName();
 }
 
@@ -275,12 +275,12 @@ $('nameform').addEventListener('submit', (e) => {
   e.preventDefault();
   // letters, digits, spaces and a few marks only; empty keeps the default
   save.name = $('nameinput').value.replace(/[^\p{L}\p{N} '\-]/gu, '').trim().slice(0, 16);
+  save.named = true; // the name is chosen once; only erasing all progress asks again
   persist();
   $('naming').hidden = true;
   if (!busy) load(li);
   $('input').focus();
 });
-$('rename').addEventListener('click', () => { if (!busy) askName(); });
 $('levelbtn').addEventListener('click', showLevels);
 $('prev').addEventListener('click', () => { if (!busy && li > 0) load(li - 1); });
 $('next').addEventListener('click', () => { if (!busy && li < LEVELS.length - 1 && isOpen(li + 1)) load(li + 1); });
@@ -296,5 +296,5 @@ platform.init().then(() => {
   try { save = { ...save, ...JSON.parse(platform.load('bolt-save') || '{}') }; } catch { /* no save yet */ }
   load(Math.min(save.done, SB));
   platform.loadingStop();
-  if (!('named' in save)) { save.named = true; askName(); }
+  if (!('named' in save)) askName();
 });
