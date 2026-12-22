@@ -321,6 +321,22 @@ ok([1, 2, 3].every((n) => docWin('steps', n).length > 5), 'Doc reacts to a win')
   r = await play(lf, ['Nail "go to the lift", Screw "press the red button", Nail "press the blue button", go to the lift, Screw "press the red button", pick up the ball, go to the lift, Nail "press the blue button", put the ball in the bin']);
   ok(lf.goal(r.w) && r.b.stats.commands === 1, 'quotes: the Mezzanine in one sentence, commands ' + r.b.stats.commands);
 }
+// the Airlock: my robot must act again after each order to Nail, inside a loop
+{
+  const al = LEVELS.find((l) => l.id === 'airlock');
+  let r = await play(al, []);
+  ok(r.w.byKey('A').open && !r.w.byKey('B').open, 'airlock: exactly one door open at the start');
+  r = await play(al, [al.sol[0].replace(/"/g, '')]);
+  ok(!al.goal(r.w) && r.w.byKey('n').contents.length === 0, 'airlock: without quotes Nail swallows the rest of the order');
+  r = await play(al, ['for each ball, pick it up, go to the pad, tell Nail “press the button”, put it in the bin, go to the pad and tell Nail “press the button”']);
+  ok(al.goal(r.w) && r.b.stats.commands === 1, 'airlock: for each works too: ' + r.log.slice(-4).join(' / '));
+  r = await play(al, ['pick up a ball', 'put it in the bin']);
+  ok(!r.w.byKey('n').contents.length, 'airlock: no way across without Nail');
+  r = await play(al, ['press the button']);
+  ok(r.w.byKey('A').open, 'airlock: my robot cannot reach the button');
+  for (let i = 0; i < 3; i++) for (const c of ['pick up a ball then go to the pad, tell Nail to press the button', 'put the ball in the bin then go to the pad, tell Nail to press the button']) await r.b.command(c);
+  ok(al.goal(r.w), 'airlock: also solvable step by step, for fewer stars');
+}
 ok(!parse('flibber the wotsit').ok, 'nonsense rejected');
 console.log(fails ? `${fails} FAILED` : 'ALL PASSED');
 process.exit(fails ? 1 : 0);
