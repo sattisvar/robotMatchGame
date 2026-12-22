@@ -88,7 +88,7 @@ img.doc.small { width: 44px; height: 44px; }
 #hints button.paid { color: #ffe08a; border-color: #b8902a; background: #3a2f12; }
 .gain { color: #9be7ff; } .gain b { color: #ffe08a; }
 /* brain view and workshop: two icons under the electrons, one drawer */
-#tools { position: absolute; top: 64px; right: 12px; display: flex; flex-direction: column; gap: 8px; z-index: 2; }
+#tools { position: absolute; top: 58px; right: 12px; display: flex; flex-direction: column; gap: 4px; z-index: 2; }
 #tools button { width: 44px; height: 44px; border-radius: 50%; font-size: 21px; padding: 0; background: #1d2340; border: 2px solid var(--line); } #tools button.on { background: var(--accent); border-color: var(--accent); }
 #drawer { position: absolute; top: 10px; max-height: calc(100% - 20px); box-sizing: border-box; right: 66px; width: min(400px, calc(100% - 76px)); z-index: 4; display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 10px 30px #000a; overflow: hidden; }
 #drawer[hidden] { display: none; }
@@ -132,7 +132,7 @@ img.doc.small { width: 44px; height: 44px; }
   #log { padding: 5px 10px; gap: 4px; min-height: 36px; } .msg { font-size: 12.5px; padding: 3px 8px; }
   #form { padding: 4px 10px; } #input { padding: 6px 10px; }
   #hints { padding: 0 10px 4px; flex-wrap: nowrap; overflow-x: auto; max-height: none; } #hints button { white-space: nowrap; flex: none; }
-  #tools { top: 44px; right: 6px; gap: 6px; } #tools button { width: 32px; height: 32px; font-size: 16px; } #drawer { top: 5px; max-height: calc(100% - 10px); right: 44px; width: calc(100% - 50px); } .dhead { padding: 4px 5px 4px 10px; }
+  #tools { top: 40px; right: 6px; gap: 3px; } #tools button { width: 32px; height: 32px; font-size: 16px; } #drawer { top: 5px; max-height: calc(100% - 10px); right: 44px; width: calc(100% - 50px); } .dhead { padding: 4px 5px 4px 10px; }
   .tab { padding: 6px 10px; font-size: 12px; }
   .card { padding: 12px 18px; } .card h2 { font-size: 18px; margin: 0 0 2px; } .stars { font-size: 26px; } .card p { margin: 6px 0; font-size: 13px; }
   .card .primary { margin-top: 6px; padding: 7px 16px; } #nameinput { margin: 8px 0 2px; font-size: 17px; padding: 7px 10px; }
