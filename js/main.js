@@ -3,7 +3,7 @@ import { LEVELS } from './levels.js';
 import { outline } from './nlp.js';
 import { View } from './render.js';
 import { platform } from './platform.js';
-import { fragments, clauses } from './hints.js';
+import { fragments, clauses, insertPhrase } from './hints.js';
 import { STORY, CHAPTERS, docWin, docLost } from './story.js';
 import { DOC_IMG } from './doc-image.js';
 
@@ -152,7 +152,7 @@ function install(p, on = true) {
   view.syncParts(); view.event(on ? 'happy' : 'sad');
   log(on ? `${PARTS[p].icon} ${PARTS[p].name} installed. ${PARTS[p].desc} Try: ${PARTS[p].try}` : `${PARTS[p].icon} ${PARTS[p].name} removed.`, 'sys');
   renderInstall(); renderShop();
-  if (on && $('mission').hidden) $('input').focus(); // while Doc's message is open, let the player read it first
+  if (on && $('mission').hidden) focusInput(); // while Doc's message is open, let the player read it first
 }
 function renderShop() {
   const avail = availableParts();
@@ -269,14 +269,22 @@ $('input').addEventListener('keydown', (e) => {
   if (e.key === 'ArrowUp' && hpos > 0) { $('input').value = history[--hpos]; e.preventDefault(); }
   else if (e.key === 'ArrowDown') { hpos = Math.min(history.length, hpos + 1); $('input').value = history[hpos] || ''; }
 });
-$('clear').addEventListener('click', () => { $('input').value = ''; $('input').focus(); });
+$('clear').addEventListener('click', () => { $('input').value = ''; focusInput(); });
+// on touch screens focusing the field opens the keyboard, so only the player does that
+const focusInput = () => { if (!matchMedia('(hover: none), (pointer: coarse)').matches) $('input').focus(); };
+// pressing a chip or ✕ must not take the focus, and the cursor, away from the field
+for (const id of ['hints', 'clear']) $(id).addEventListener('mousedown', (e) => { if (e.target.closest('button')) e.preventDefault(); });
 $('hints').addEventListener('click', (e) => {
   const b = e.target.closest('button');
   if (!b) return;
   const inp = $('input'), t = b.textContent;
-  // a whole sentence replaces the input; a phrase is added to what is already there
-  inp.value = b.classList.contains('whole') ? t : (inp.value.trim() ? inp.value.replace(/\s+$/, '') + (/^[,.?!]/.test(t) ? '' : ' ') : '') + t;
-  inp.focus();
+  const typing = document.activeElement === inp, all = inp.value.length;
+  // a whole sentence replaces the input; a phrase goes in at the cursor, or at the end when the field isn't in use
+  const r = b.classList.contains('whole') ? { text: t, caret: t.length } : insertPhrase(inp.value, typing ? inp.selectionStart : all, typing ? inp.selectionEnd : all, t);
+  inp.value = r.text;
+  makeRoom();
+  focusInput();
+  if (document.activeElement === inp) inp.setSelectionRange(r.caret, r.caret); else inp.scrollLeft = inp.scrollWidth;
 });
 $('wallet').addEventListener('click', (e) => {
   const b = e.target.closest('button');

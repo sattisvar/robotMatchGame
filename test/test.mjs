@@ -2,7 +2,7 @@
 import { parse } from '../js/nlp.js';
 import { World, boot, PARTS } from '../js/sim.js';
 import { LEVELS } from '../js/levels.js';
-import { fragments, clauses, phrases } from '../js/hints.js';
+import { fragments, clauses, phrases, insertPhrase } from '../js/hints.js';
 import { STORY, CHAPTERS, docWin } from '../js/story.js';
 
 let fails = 0;
@@ -380,6 +380,20 @@ ok([1, 2, 3].every((n) => docWin('steps', n).length > 5), 'Doc reacts to a win')
   ok(r.log.at(-1).includes('at the controls'), 'me/you: the player is not on the map: ' + r.log.at(-1));
   r = await play(cc, ['never obey Zig']);
   ok(r.log.at(-1).includes('you alone'), 'command: my robot already obeys only me');
+}
+// a chip goes in at the cursor (|) with the right spaces
+for (const [from, chip, want] of [
+  ['|', 'go', 'go|'], ['go|', 'to the pad', 'go to the pad|'], ['go |', 'to the pad', 'go to the pad|'], ['go   |', 'to the pad', 'go to the pad|'],
+  ['|to the pad', 'go', 'go| to the pad'], ['| to the pad', 'go', 'go| to the pad'], ['go | the pad', 'to', 'go to| the pad'], ['go| the pad', 'to', 'go to| the pad'], ['go |the pad', 'to', 'go to| the pad'],
+  ['go to the p|ad', 'then', 'go to the pad then|'], ["don|'t move", 'then', "don't then| move"],
+  ['go [here] now', 'home', 'go home| now'], ['[go home]', 'stop', 'stop|'],
+  ['pick up the ball|, then go', 'in the bin', 'pick up the ball in the bin|, then go'], ['go home |.', 'then', 'go home then|.'], ['Nail|', ', go', 'Nail, go|'],
+  ['tell Nail "|" and go', 'press the button', 'tell Nail "press the button|" and go'], ['tell Nail "go |" and stop', 'home', 'tell Nail "go home|" and stop'], ['tell Nail "go" |', 'then', 'tell Nail "go" then|'], ['tell Nail |"go"', 'to', 'tell Nail to| "go"'],
+  ['tell Nail “|” and go', 'stop', 'tell Nail “stop|” and go'], ["tell Nail '|' and go", 'stop', "tell Nail 'stop|' and go"],
+]) {
+  const sel = from.includes('['), a = from.search(/[[|]/), b = sel ? from.indexOf(']') - 1 : a, r = insertPhrase(from.replace(/[[\]|]/g, ''), a, b, chip);
+  const got = r.text.slice(0, r.caret) + '|' + r.text.slice(r.caret);
+  ok(got === want, `chip: ${from} + ${chip} → ${got}, wanted ${want}`);
 }
 ok(!parse('flibber the wotsit').ok, 'nonsense rejected');
 console.log(fails ? `${fails} FAILED` : 'ALL PASSED');
