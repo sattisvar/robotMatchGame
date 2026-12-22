@@ -23,6 +23,20 @@ export function phrases(sentence) {
   }
   return out;
 }
+// Put a phrase into the text at the cursor (or over the selection), with exactly one space where one is needed.
+// Returns the new text and where the cursor goes: right after the phrase.
+export function insertPhrase(text, start, end, phrase) {
+  // never split a word (“don't” counts as one): from inside it, go to its end
+  const inWord = (i) => /[\p{L}\p{N}]['’]?$/u.test(text.slice(0, i)) && /^['’]?[\p{L}\p{N}]/u.test(text.slice(i));
+  if (start === end) while (inWord(start)) end = ++start;
+  const before = text.slice(0, start).trimEnd(), after = text.slice(end).trimStart();
+  const inQuote = (before.match(/"/g) || []).length % 2 === 1 || before.lastIndexOf('“') > before.lastIndexOf('”');
+  const opens = (inQuote && /["“]$/.test(before)) || /(^|\s)['‘]$/.test(before);
+  const left = !before || opens || /^[,.;:?!]/.test(phrase) ? '' : ' ';
+  const right = !after || /^[,.;:?!”]/.test(after) || (inQuote && after[0] === '"') || /^['’](?!\p{L})/u.test(after) ? '' : ' ';
+  const head = before + left + phrase;
+  return { text: head + right + after, caret: head.length };
+}
 // small deterministic shuffle so the order doesn't spell out the answer
 function shuffle(list, seed) {
   let h = 2166136261;
