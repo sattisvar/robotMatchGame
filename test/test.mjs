@@ -337,6 +337,28 @@ ok([1, 2, 3].every((n) => docWin('steps', n).length > 5), 'Doc reacts to a win')
   for (let i = 0; i < 3; i++) for (const c of ['pick up a ball then go to the pad, tell Nail to press the button', 'put the ball in the bin then go to the pad, tell Nail to press the button']) await r.b.command(c);
   ok(al.goal(r.w), 'airlock: also solvable step by step, for fewer stars');
 }
+// Chain of Command: access rules, and a saboteur who also works through a trusted colleague
+{
+  const cc = LEVELS.find((l) => l.id === 'obey'), GO = 'Nail, tell Screw to put the ball in the bin';
+  const tries = async (cmds, win, what) => { const r = await play(cc, cmds); ok(cc.goal(r.w) === win, 'command: ' + what + ': ' + r.log.slice(-5).join(' / ')); return r; };
+  let r = await tries([GO, GO, GO], false, 'Zig makes Screw drop the ball every time');
+  ok(r.log.join(' ').includes('Zig gave me a new order'), 'command: Screw says why it stopped');
+  r = await tries(['Nail, tell Screw to never obey Zig', GO], false, 'blocking Zig on Screw alone is not enough');
+  ok(r.log.join(' ').includes('but Nail does'), 'command: Zig goes through Nail');
+  await tries(['Nail, never obey Zig', GO], false, 'blocking Zig on Nail alone is not enough');
+  await tries(['Nail, obey only me', 'Nail, tell Screw to obey only you', GO], true, 'allow-lists win too');
+  await tries(['Nail, ignore Zig', "Nail, tell Screw don't listen to Zig", GO], true, 'other wordings');
+  r = await tries(['Nail, tell Screw to obey only me', GO], false, 'locking Nail out of Screw');
+  ok(r.log.at(-1).includes('No, Nail. I only obey'), 'command: refusal says who is obeyed');
+  r = await play(cc, ['Nail, never obey Zig', 'Nail, forget rules', 'Nail, who do you obey?']);
+  ok(r.log.at(-1).includes('except Zig'), 'command: forget rules leaves access rules alone');
+  r = await play(cc, ['Nail, never obey Zig', 'Nail, obey everyone', 'Nail, who do you obey?']);
+  ok(r.log.at(-1).includes('I obey everyone.'), 'command: obey everyone clears them: ' + r.log.at(-1));
+  r = await play(cc, ['Nail, tell Zig to go forward']);
+  ok(r.log.join(' ').includes('I GIVE orders'), 'command: Zig obeys nobody');
+  r = await play(cc, ['never obey Zig']);
+  ok(r.log.at(-1).includes('you alone'), 'command: my robot already obeys only me');
+}
 ok(!parse('flibber the wotsit').ok, 'nonsense rejected');
 console.log(fails ? `${fails} FAILED` : 'ALL PASSED');
 process.exit(fails ? 1 : 0);

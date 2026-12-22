@@ -29,7 +29,7 @@ Solves every mission through the language engine and checks ~25 extra sentences.
 - `js/nlp.js` — tokenizer, lemmatizer, edit-distance spell-fix, tagger, recursive-descent parser
 - `js/sim.js` — grid world, path-finding, reference resolution, action interpreter, answers
 - `js/story.js` — the story: Doc, the inventor, introduces every mission the night before the Robot Fair (`js/doc-image.js` is her portrait; the full cut-out is `promo/doc-cutout.png`)
-- `js/levels.js` — the 33 missions + sandbox + three bonus missions (helpers moving at the same time; a mezzanine with a lift; an airlock that needs quoted radio messages) (two with an energy budget, five with helper robots reached by radio, four about rules: if · when · whenever · until · never, three with limited sight and windows, four with broken helper robots, four about ordinals, comparisons and “for each”)
+- `js/levels.js` — the 33 missions + sandbox + four bonus missions (helpers moving at the same time; a mezzanine with a lift; an airlock that needs quoted radio messages; a saboteur to lock out with “never obey” and “obey only”) (two with an energy budget, five with helper robots reached by radio, four about rules: if · when · whenever · until · never, three with limited sight and windows, four with broken helper robots, four about ordinals, comparisons and “for each”)
 - `js/render.js` — three.js view · `js/main.js` — UI
 - `vendor/` — three.js r170 (MIT)
 

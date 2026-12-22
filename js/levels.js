@@ -360,4 +360,14 @@ export const LEVELS = [
       A: { type: 'door', color: null, open: true }, B: { type: 'door', color: null, open: false, not: 'A' }, N: bot('Nail', 0xf06595, [...BASE, 'arm', 'sequencer', 'coref'], 1) },
     goal: (w) => w.byKey('n').contents.length === 3,
   },
+  {
+    id: 'obey', title: 'Chain of Command', part: [], must: ['radio'], par: 3, bonus: true, radioRange: 4,
+    goalText: 'Screw puts the ball in the bin',
+    hints: ['Nail, tell Screw to put the ball in the bin', 'Nail, tell Screw to never obey Zig', 'Nail, never obey Zig', 'Screw, obey only Nail'],
+    sol: ['Nail, never obey Zig', 'Nail, tell Screw to never obey Zig', 'Nail, tell Screw to put the ball in the bin'],
+    map: ['...#...#Z..', '...#...#..n', '.R.=.N.=.S.', '...#...#...', '...#...#o..'], dir: 1,
+    legend: { o: ball('red'), n: BIN, N: bot('Nail', 0xf06595, [...BASE, 'sequencer', 'logic', 'radio'], 1), S: bot('Screw', 0x4dabf7, [...BASE, 'arm', 'sequencer', 'coref', 'logic', 'radio'], 2),
+      Z: { ...bot('Zig', 0xff3b3b, ['wheels', 'camera', 'speaker', 'radio'], 2), rogue: 'S' } },
+    goal: (w) => w.byKey('n').contents.length === 1,
+  },
 ];

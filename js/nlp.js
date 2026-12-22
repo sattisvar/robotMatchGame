@@ -47,6 +47,9 @@ add('bin basket bucket trash container', 'NOUN', 'bin');
 add('button switch', 'NOUN', 'button');
 add('door gate', 'NOUN', 'door');
 add('lift elevator', 'NOUN', 'lift');
+add('obey trust', 'VERB', 'obey');
+add('ignore distrust', 'VERB', 'ignore');
+add('only', 'ONLY', 'only');
 add('lamp light lantern bulb', 'NOUN', 'lamp');
 add('pad mat platform marker zone spot', 'NOUN', 'pad');
 add('plate', 'NOUN', 'plate');
@@ -172,6 +175,7 @@ const PHRASES = [
   ['what are you holding', 'WH', 'holding'], ['what are you carrying', 'WH', 'holding'], ['what do you have', 'WH', 'holding'],
   ['who are you', 'WH', 'who'], ['what are you', 'WH', 'who'], ['what is your name', 'WH', 'who'],
   ['who is there', 'WH', 'hear'], ['who is around', 'WH', 'hear'], ['who can you hear', 'WH', 'hear'], ['who do you hear', 'WH', 'hear'], ['who else is here', 'WH', 'hear'], ['who is on the radio', 'WH', 'hear'], ['who is in range', 'WH', 'hear'],
+  ['who do you obey', 'WH', 'obey'], ['who do you listen to', 'WH', 'obey'], ['who do you trust', 'WH', 'obey'], ['listen to', 'VERB', 'obey'],
   ['what can you do', 'WH', 'help'], ['where are you', 'WH', 'whereami'],
   ['can you see', 'WH', 'seeq'], ['do you see', 'WH', 'seeq'], ['are you holding', 'WH', 'holdq'], ['do you have', 'WH', 'holdq'],
   ['is there', 'WH', 'seeq'], ['are there', 'WH', 'seeq'],
@@ -583,6 +587,29 @@ class Parser {
     this.fail(`I expected a property like “open”, “red” or “in the bin”, but found ${this.here()}.`);
   }
 
+  // who may give me orders: "never obey Zig", "obey only Nail", "obey everyone"
+  access() {
+    let k = 0, neg = false, only = false;
+    if (this.is('AUX', 'do')) k++;
+    if (this.is('NEG', undefined, k)) { neg = true; k++; } else if (k) return null;
+    if (this.is('ONLY', undefined, k)) { only = true; k++; }
+    const v = this.cand('VERB', 'obey', k) || this.cand('VERB', 'ignore', k);
+    if (!v) return null;
+    k++;
+    if (this.is('ONLY', undefined, k)) { only = true; k++; }
+    this.t.slice(this.p, this.p + k).forEach((t) => { t.tag = t.cands.some((c) => c.tag === 'VERB') ? 'VERB' : t.cands[0].tag; });
+    this.p += k;
+    const who = [], name = () => (this.is('BOT') ? this.eat('BOT').sem : this.t[this.p] && this.t[this.p].text === 'me' ? (this.p++, 'me') : null);
+    const first = name();
+    if (!first) this.fail(`Obey whom? I expected a robot’s name, but found ${this.here()}.`);
+    who.push(first);
+    // "obey only Nail and Screw" — but not "never obey Zig and Screw, press …"
+    while (this.is('SEP') && !this.is('SEP', '.') && (this.is('BOT', undefined, 1)) && (this.p + 2 >= this.t.length || this.is('SEP', '.', 2))) { this.p++; who.push(name()); }
+    this.need('radio', 'a rule about whose orders to follow');
+    if (v.sem === 'ignore') neg = !neg;
+    if (neg && only) this.fail('That is a knot! Say “obey only Nail” or “never obey Zig”.');
+    return { act: 'access', mode: only ? 'only' : neg ? 'never' : 'allow', who };
+  }
   clause() {
     while (this.eat('FILLER') || (this.is('PRON', 'you') && this.eat('PRON', 'you')));
     if (this.eat('AGAIN')) { this.need('memory', 'repeating the last command'); return { act: 'again' }; }
@@ -602,6 +629,8 @@ class Parser {
       }
       this.fail(`A new word can hold a colour: try “${name} is its color” or “${name} is the color of the crate”.`);
     }
+    const acl = this.access();
+    if (acl) return acl;
     if (this.is('NEG') && this.t[this.p].text === 'never') {
       this.p++; this.need('logic', 'a prohibition (“never”)');
       const s = this.p;
@@ -632,7 +661,7 @@ class Parser {
     }
     // talking to another robot: "Screw, press the button" / "tell Screw to press the button"
     if (this.is('BOT') || (this.is('VERB', 'tell') && this.is('BOT', undefined, 1))) {
-      if (this.is('VERB', 'tell')) this.eat('VERB', 'tell');
+      const vocative = !this.eat('VERB', 'tell');
       const bot = this.eat('BOT').sem;
       while (this.is('SEP', ',')) this.p++;
       if (this.is('PREP', 'to') || (this.t[this.p] && this.t[this.p].text === 'that' && !(this.is('NOUN', undefined, 1) && !this.t[this.p + 1].fixedFrom))) this.p++;
@@ -644,7 +673,7 @@ class Parser {
         this.need('radio', `a message for another robot (“${bot}”)`);
         this.notes.push(`Quoted message: only “${body}” goes to ${bot}; what follows is for me`);
         // inside quotes I am the one speaking, so “to me” is me
-        return { act: 'tell', bot, quoted: true, text: body.replace(/\b(to|near|by|behind|beside|of|from|towards?) me\b/gi, '$1 @sender') };
+        return { act: 'tell', bot, quoted: true, text: body.replace(/\b(to|near|by|behind|beside|of|from|towards?|only|obey|ignore|trust) me\b/gi, '$1 @sender') };
       }
       // the message runs to the end of the sentence, or until another robot is addressed
       const s = this.p;
@@ -659,11 +688,14 @@ class Parser {
       }
       if (e === s) this.fail(`Tell ${bot} what? Try “tell ${bot} to press the button”.`);
       const words = this.t.slice(s, e);
+      // "Nail, tell Screw to come to you": here “you” is Nail, so leave it for Nail to fill in
+      const nested = vocative ? words.findIndex((t, k) => t.cands.some((c) => c.tag === 'VERB' && c.sem === 'tell') && words[k + 1] && words[k + 1].cands.some((c) => c.tag === 'BOT')) : -1;
       words.forEach((t, k) => {
         if (typeof t.fixedFrom === 'string') t.text = t.fixedFrom;
         delete t.fixedFrom;
         // "come to you" — said to another robot, "you" is the robot passing the message on
-        t.out = t.text === 'you' && k > 0 && words[k - 1].cands.some((c) => c.tag === 'PREP') ? '@sender' : t.text;
+        const after = k > 0 && words[k - 1].cands, orders = after && after.some((c) => c.tag === 'ONLY' || (c.tag === 'VERB' && (c.sem === 'obey' || c.sem === 'ignore')));
+        t.out = (t.text === 'you' && !(nested >= 0 && k > nested) && after && (orders || after.some((c) => c.tag === 'PREP'))) || (t.text === 'me' && orders) ? '@sender' : t.text;
         t.tag = t.cands.some((c) => c.tag === 'BOT') ? 'BOT' : 'QUOTE';
       });
       this.p = e;
@@ -1101,6 +1133,7 @@ export function outline(actions, ind = 0) {
   for (const a of actions) {
     switch (a.act) {
       case 'if': lines.push(`${pad}IF ${a.cond.neg ? 'NOT ' : ''}(${a.cond.text})`, ...outline(a.then, ind + 1)); if (a.else) lines.push(`${pad}ELSE`, ...outline(a.else, ind + 1)); break;
+      case 'access': lines.push(`${pad}ACCESS  ${{ only: 'obey only', never: 'never obey', allow: 'obey' }[a.mode]} → ${a.who.join(', ')}`); break;
       case 'tell': lines.push(`${pad}RADIO → ${a.bot}: “${a.text}”`); break;
       case 'rule': lines.push(a.once ? `${pad}WHEN (${a.cond.text})  ← waits, fires once` : `${pad}WHENEVER (${a.cond.text})  ← standing rule`, ...outline(a.body, ind + 1)); break;
       case 'until': lines.push(`${pad}LOOP UNTIL ${a.cond.neg ? 'NOT ' : ''}(${a.cond.text})`, ...outline(a.body, ind + 1)); break;
