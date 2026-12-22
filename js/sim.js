@@ -989,8 +989,10 @@ export class Brain {
     return walk(actions);
   }
   // access rules: whose radio orders do I follow?
+  // only the one speaking to me counts. The player never does that directly — the main robot always speaks for them —
+  // so a robot that obeys only the player obeys nobody
   obeys(from) { const a = this.ctx.acl, n = from.name.toLowerCase(); return a.only ? a.only.has(n) : !a.never.has(n); }
-  aclText() { const a = this.ctx.acl, names = (set) => [...set].map((n) => this.w.bot(n)?.name || n).join(' and '); return a.only ? `I only obey ${names(a.only)}` : a.never.size ? `I obey everyone except ${names(a.never)}` : 'I obey everyone'; }
+  aclText() { const a = this.ctx.acl, names = (set) => [...set].map((n) => (n === 'player' ? 'the player' : this.w.bot(n)?.name || n)).join(' and '); return a.only ? `I only obey ${names(a.only)}` : a.never.size ? `I obey everyone except ${names(a.never)}` : 'I obey everyone'; }
   // a saboteur: whenever its target grabs something, it orders it to let go — first directly, then through whoever still listens
   async sabotage() {
     const w = this.w, r = this.r, target = w.byKey(r.rogue);
@@ -1017,7 +1019,7 @@ export class Brain {
   async command(text, from = null) {
     if (from) {
       if (this.r.rogue) { this.out(`Ha! I don't take orders from ${from.name}. I GIVE orders!`, 'error'); return 'refused'; }
-      if (!this.obeys(from)) { this.out(`No, ${from.name}. ${this.aclText()} now.`, 'error'); this.hooks.event?.('error'); return 'refused'; }
+      if (!this.obeys(from)) { this.out(this.ctx.acl.only?.has('player') ? `No, ${from.name}. ${this.aclText()}, and you are not the player.` : `No, ${from.name}. ${this.aclText()} now.`, 'error'); this.hooks.event?.('error'); return 'refused'; }
       this.speaker = from;
     }
     // an order that arrives while I am busy replaces what I was doing
@@ -1036,7 +1038,7 @@ export class Brain {
       if (words.length > 4) { text = words.slice(0, 4).join(' '); this.out(`“${text}…” — bzzt. That's all I caught.`); }
     }
     if (this.dead) { this.out('…', 'error'); return 'dead'; }
-    const c = this.ctx, env = { macros: this.has('memory') ? c.macros : {}, names: this.has('memory') ? c.names : {}, vars: Object.keys(c.vars), robotName: /^[a-z]+$/i.test(this.name) ? this.name.toLowerCase() : null,
+    const c = this.ctx, env = { main: this.main, macros: this.has('memory') ? c.macros : {}, names: this.has('memory') ? c.names : {}, vars: Object.keys(c.vars), robotName: /^[a-z]+$/i.test(this.name) ? this.name.toLowerCase() : null,
       bots: this.w.all().filter((b) => b !== this.r && /^[a-z]+$/i.test(b.name)).map((b) => b.name.toLowerCase()) };
     // a helper robot asked “which one?” — the answer goes to it
     if (c.relay) { const t = c.relay; c.relay = null; if (t.brain.ctx.pending) return t.brain.command(text, this.r); }

@@ -50,6 +50,7 @@ add('lift elevator', 'NOUN', 'lift');
 add('obey trust', 'VERB', 'obey');
 add('ignore distrust', 'VERB', 'ignore');
 add('only', 'ONLY', 'only');
+add('player', 'PLAYER', 'player');
 add('lamp light lantern bulb', 'NOUN', 'lamp');
 add('pad mat platform marker zone spot', 'NOUN', 'pad');
 add('plate', 'NOUN', 'plate');
@@ -612,7 +613,7 @@ class Parser {
     if (this.is('ONLY', undefined, k)) { only = true; k++; }
     this.t.slice(this.p, this.p + k).forEach((t) => { t.tag = t.cands.some((c) => c.tag === 'VERB') ? 'VERB' : t.cands[0].tag; });
     this.p += k;
-    const who = [], name = () => (this.is('BOT') ? this.eat('BOT').sem : this.t[this.p] && this.t[this.p].text === 'me' ? (this.p++, 'me') : null);
+    const who = [], name = () => (this.is('BOT') ? this.eat('BOT').sem : this.t[this.p] && this.t[this.p].text === 'me' ? (this.p++, 'me') : this.is('PLAYER') || (this.is('DET') && this.is('PLAYER', undefined, 1)) ? (this.eat('DET'), this.eat('PLAYER').sem) : null);
     const first = name();
     if (!first && this.is('PRON', 'you')) this.fail('Me? I can\'t give myself orders. Did you mean “obey only me”?');
     if (!first) this.fail(`Obey whom? I expected a robot’s name, but found ${this.here()}.`);
@@ -687,7 +688,7 @@ class Parser {
         this.need('radio', `a message for another robot (“${bot}”)`);
         this.notes.push(`Quoted message: only “${body}” goes to ${bot}; what follows is for me`);
         // inside quotes I am the one speaking, so “to me” is me
-        return { act: 'tell', bot, quoted: true, text: speakerIsMe(body) };
+        return { act: 'tell', bot, quoted: true, text: (this.env.bots || []).some((n) => new RegExp(`^${n}\\s*,`, 'i').test(body)) ? body : speakerIsMe(body) };
       }
       // the message runs to the end of the sentence, or until another robot is addressed
       const s = this.p;
@@ -702,18 +703,16 @@ class Parser {
       }
       if (e === s) this.fail(`Tell ${bot} what? Try “tell ${bot} to press the button”.`);
       const words = this.t.slice(s, e);
-      // “you” is whoever is told to pass the order on, “me” is always the player's side:
-      //   tell Nail to come to you              → I pass it on, so “you” is me
-      //   (Nail, | tell Nail to) tell Screw to come to you → Nail passes it on, so Nail fills it in
-      //   Nail, come to you                     → nobody passes it on: “you” is Nail itself, which will object
-      const relay = words.findIndex((t, k) => t.cands.some((c) => c.tag === 'VERB' && c.sem === 'tell') && words[k + 1] && words[k + 1].cands.some((c) => c.tag === 'BOT'));
-      const mine = (k) => !vocative && !(relay >= 0 && k > relay);
+      // direct speech ("Nail, …"): you = Nail (it fills that in itself), me = the robot talking to it
+      // indirect speech ("tell Nail to …"): I am the one spoken to, so you = me, and me = the player
+      // "Nail, Screw, … me": Nail speaks those words to Screw, so Nail fills in “me”
+      const spoken = words[0].cands.some((c) => c.tag === 'BOT') && (!words[1] || words[1].cands.some((c) => c.tag === 'SEP'));
+      const who = { you: vocative ? null : '@sender', me: spoken ? null : vocative || !this.env.main ? '@sender' : 'player' };
       words.forEach((t, k) => {
         if (typeof t.fixedFrom === 'string') t.text = t.fixedFrom;
         delete t.fixedFrom;
-        // "come to you" — said to another robot, "you" is the robot passing the message on
         const after = k > 0 && words[k - 1].cands, orders = after && after.some((c) => c.tag === 'ONLY' || (c.tag === 'VERB' && (c.sem === 'obey' || c.sem === 'ignore')));
-        t.out = after && (orders || after.some((c) => c.tag === 'PREP')) && (t.text === 'me' || (t.text === 'you' && mine(k))) ? '@sender' : t.text;
+        t.out = (after && (orders || after.some((c) => c.tag === 'PREP')) && who[t.text]) || t.text;
         t.tag = t.cands.some((c) => c.tag === 'BOT') ? 'BOT' : 'QUOTE';
       });
       this.p = e;
@@ -989,6 +988,7 @@ class Parser {
   }
   np1(opts) {
     const start = this.p, prev = this.t[this.p - 1], word = this.t[this.p] && this.t[this.p].text;
+    if (prev && prev.cands.some((c) => c.tag === 'PREP') && (this.is('PLAYER') || (this.is('DET') && this.is('PLAYER', undefined, 1)))) this.fail('The player is at the controls, not on the map. Did you mean the robot passing this on? Then say “you”.');
     if (prev && prev.cands.some((c) => c.tag === 'PREP') && (word === 'me' || word === 'you') && (this.p + 1 >= this.t.length || this.is('SEP', undefined, 1))) this.fail(word === 'you' ? '“You” is me here, and I\'m already where I am! Did you mean “me”?' : 'I can\'t go to “me”: you are at the controls, not on the map. Name a thing or a robot.');
     const np = { adjs: [], type: null, start };
     const done = () => { np.text = this.textOf(start, this.p); return np; };

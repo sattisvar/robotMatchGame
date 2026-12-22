@@ -356,17 +356,24 @@ ok([1, 2, 3].every((n) => docWin('steps', n).length > 5), 'Doc reacts to a win')
   ok(r.log.at(-1).includes('I obey everyone.'), 'command: obey everyone clears them: ' + r.log.at(-1));
   r = await play(cc, ['Nail, tell Zig to go forward']);
   ok(r.log.join(' ').includes('I GIVE orders'), 'command: Zig obeys nobody');
-  // “you” is whoever passes the order on, “me” whoever speaks
+  // “obey only me” in indirect speech is the player, who can never radio a helper: that locks everyone out
+  r = await tries(['tell Nail to tell Screw to obey only me', GO], false, 'obey only the player locks Screw');
+  ok(r.log.at(-1).includes('No, Nail. I only obey the player, and you are not the player'), 'command: Screw explains the lock-out: ' + r.log.at(-1));
+  r = await tries(['tell Nail to obey only me', GO, 'Nail, obey everyone'], false, 'obey only the player locks Nail for good');
+  ok(r.log.at(-1).includes('No, Bolt. I only obey the player'), 'command: Nail refuses my robot too: ' + r.log.at(-1));
+  // direct speech: you = the robot named, me = Bolt; indirect speech: you = Bolt, me = the player
   for (const [cmd, who, says] of [
     ['Nail, obey only me', 'Nail', 'I only obey Bolt'], ['tell Nail to obey only you', 'Nail', 'I only obey Bolt'], ['tell Nail "obey only me"', 'Nail', 'I only obey Bolt'],
     ['Nail, obey only you', 'Nail', "Me? I can't give myself orders"], ['tell Nail "obey only you"', 'Nail', "Me? I can't give myself orders"],
-    ['Nail, tell Screw to obey only you', 'Screw', 'I only obey Nail'], ['tell Nail to tell Screw to obey only you', 'Screw', 'I only obey Nail'], ['tell Nail "tell Screw to obey only you"', 'Screw', 'I only obey Nail'],
-    ['Nail, tell Screw to obey only me', 'Screw', 'I only obey Bolt'], ['tell Nail to tell Screw to obey only me', 'Screw', 'I only obey Bolt'],
+    ['Nail, tell Screw to obey only you', 'Screw', 'I only obey Nail'], ['tell Nail to tell Screw to obey only you', 'Screw', 'I only obey Bolt'], ['tell Nail to obey only me', 'Nail', 'I only obey the player'], ['Nail, Screw, obey only me', 'Screw', 'I only obey Nail'], ['tell Nail "Screw, obey only me"', 'Screw', 'I only obey Nail'], ['tell Nail "tell Screw to obey only you"', 'Screw', 'I only obey Nail'],
+    ['Nail, tell Screw to obey only me', 'Screw', 'I only obey Bolt'], ['tell Nail to tell Screw to obey only me', 'Screw', 'I only obey the player'],
     ['tell Nail "tell Screw \'obey only me\'"', 'Screw', 'I only obey Nail'], ['tell Nail “tell Screw “obey only me””', 'Screw', 'I only obey Nail'],
   ]) { r = await play(cc, [cmd]); ok(r.log.at(-1).includes(who + ': ') && r.log.at(-1).includes(says), `me/you: ${cmd} → ${r.log.at(-1)}`); }
   const open1 = LEVELS.find((l) => l.id === 'lift'), near = (x, y) => Math.abs(x.x - y.x) + Math.abs(x.y - y.y) === 1;
   for (const cmd of ['Nail, come to me', 'tell Nail to come to you', 'tell Nail "come to me"']) { r = await play(open1, [cmd]); ok(near(r.w.bot('nail'), r.w.robot), `me/you: ${cmd} → ${r.log.at(-1)}`); }
-  for (const cmd of ['Nail, tell Screw to come to you', 'tell Nail to tell Screw to come to you']) { r = await play(open1, [cmd]); ok(near(r.w.bot('nail'), r.w.bot('screw')), `me/you: ${cmd} → ${r.log.at(-1)}`); }
+  for (const cmd of ['Nail, tell Screw to come to you', 'Nail, Screw, come to me']) { r = await play(open1, [cmd]); ok(near(r.w.bot('nail'), r.w.bot('screw')), `me/you: ${cmd} → ${r.log.at(-1)}`); }
+  for (const cmd of ['tell Nail to tell Screw to come to you', 'Nail, tell Screw to come to me']) { r = await play(open1, [cmd]); ok(near(r.w.robot, r.w.bot('screw')), `me/you: ${cmd} → ${r.log.at(-1)}`); }
+  for (const cmd of ['tell Nail to come to me', 'tell Nail to tell Screw to come to me']) { r = await play(open1, [cmd]); ok(r.log.at(-1).includes('The player is at the controls'), `me/you: ${cmd} → ${r.log.at(-1)}`); }
   r = await play(open1, ['Nail, come to you']);
   ok(r.log.at(-1).includes('Did you mean “me”'), 'me/you: Nail objects: ' + r.log.at(-1));
   r = await play(open1, ['come to me']);
