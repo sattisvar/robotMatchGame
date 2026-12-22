@@ -260,6 +260,19 @@ function closeQuote(s, i) {
   for (let j = i + 1; j < s.length; j++) if ((s[j] === "'" || s[j] === '’') && !isLetter(s[j + 1])) return j;
   return -1;
 }
+// inside quotes “me” is the robot reading them out — but words in a quote within the quote are someone else's
+function speakerIsMe(body) {
+  const sub = (t) => t.replace(/\b(to|near|by|behind|beside|of|from|towards?|only|obey|ignore|trust) me\b/gi, '$1 @sender');
+  let out = '', at = 0;
+  for (let i = 0; i < body.length; i++) {
+    if (!/["“«'‘]/.test(body[i]) || isLetter(body[i - 1])) continue;
+    const j = closeQuote(body, i);
+    if (j < 0) continue;
+    out += sub(body.slice(at, i)) + body.slice(i, j + 1);
+    at = i = j + 1;
+  }
+  return out + sub(body.slice(at));
+}
 export function cutQuotes(text, env = {}) {
   const msgs = [], names = [...(env.bots || []), 'everyone', 'everybody'];
   let open = false;
@@ -601,6 +614,7 @@ class Parser {
     this.p += k;
     const who = [], name = () => (this.is('BOT') ? this.eat('BOT').sem : this.t[this.p] && this.t[this.p].text === 'me' ? (this.p++, 'me') : null);
     const first = name();
+    if (!first && this.is('PRON', 'you')) this.fail('Me? I can\'t give myself orders. Did you mean “obey only me”?');
     if (!first) this.fail(`Obey whom? I expected a robot’s name, but found ${this.here()}.`);
     who.push(first);
     // "obey only Nail and Screw" — but not "never obey Zig and Screw, press …"
@@ -673,7 +687,7 @@ class Parser {
         this.need('radio', `a message for another robot (“${bot}”)`);
         this.notes.push(`Quoted message: only “${body}” goes to ${bot}; what follows is for me`);
         // inside quotes I am the one speaking, so “to me” is me
-        return { act: 'tell', bot, quoted: true, text: body.replace(/\b(to|near|by|behind|beside|of|from|towards?|only|obey|ignore|trust) me\b/gi, '$1 @sender') };
+        return { act: 'tell', bot, quoted: true, text: speakerIsMe(body) };
       }
       // the message runs to the end of the sentence, or until another robot is addressed
       const s = this.p;
@@ -688,14 +702,18 @@ class Parser {
       }
       if (e === s) this.fail(`Tell ${bot} what? Try “tell ${bot} to press the button”.`);
       const words = this.t.slice(s, e);
-      // "Nail, tell Screw to come to you": here “you” is Nail, so leave it for Nail to fill in
-      const nested = vocative ? words.findIndex((t, k) => t.cands.some((c) => c.tag === 'VERB' && c.sem === 'tell') && words[k + 1] && words[k + 1].cands.some((c) => c.tag === 'BOT')) : -1;
+      // “you” is whoever is told to pass the order on, “me” is always the player's side:
+      //   tell Nail to come to you              → I pass it on, so “you” is me
+      //   (Nail, | tell Nail to) tell Screw to come to you → Nail passes it on, so Nail fills it in
+      //   Nail, come to you                     → nobody passes it on: “you” is Nail itself, which will object
+      const relay = words.findIndex((t, k) => t.cands.some((c) => c.tag === 'VERB' && c.sem === 'tell') && words[k + 1] && words[k + 1].cands.some((c) => c.tag === 'BOT'));
+      const mine = (k) => !vocative && !(relay >= 0 && k > relay);
       words.forEach((t, k) => {
         if (typeof t.fixedFrom === 'string') t.text = t.fixedFrom;
         delete t.fixedFrom;
         // "come to you" — said to another robot, "you" is the robot passing the message on
         const after = k > 0 && words[k - 1].cands, orders = after && after.some((c) => c.tag === 'ONLY' || (c.tag === 'VERB' && (c.sem === 'obey' || c.sem === 'ignore')));
-        t.out = (t.text === 'you' && !(nested >= 0 && k > nested) && after && (orders || after.some((c) => c.tag === 'PREP'))) || (t.text === 'me' && orders) ? '@sender' : t.text;
+        t.out = after && (orders || after.some((c) => c.tag === 'PREP')) && (t.text === 'me' || (t.text === 'you' && mine(k))) ? '@sender' : t.text;
         t.tag = t.cands.some((c) => c.tag === 'BOT') ? 'BOT' : 'QUOTE';
       });
       this.p = e;
@@ -970,7 +988,8 @@ class Parser {
     return { and: list, text: list.map((n) => n.text).join(' and ') };
   }
   np1(opts) {
-    const start = this.p;
+    const start = this.p, prev = this.t[this.p - 1], word = this.t[this.p] && this.t[this.p].text;
+    if (prev && prev.cands.some((c) => c.tag === 'PREP') && (word === 'me' || word === 'you') && (this.p + 1 >= this.t.length || this.is('SEP', undefined, 1))) this.fail(word === 'you' ? '“You” is me here, and I\'m already where I am! Did you mean “me”?' : 'I can\'t go to “me”: you are at the controls, not on the map. Name a thing or a robot.');
     const np = { adjs: [], type: null, start };
     const done = () => { np.text = this.textOf(start, this.p); return np; };
     if (this.is('BOT')) { np.bot = this.eat('BOT').sem; return done(); }
