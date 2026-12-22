@@ -211,13 +211,15 @@ export class Brain {
   // my own rules, checked while I'm not busy; problems are reported, not thrown
   async idle() {
     if (this.dead || this.inReflex || !this.ctx.rules.length) return 0;
+    const before = this.origin;
+    this.origin = null; // my own rules are my own idea
     try { return await this.reflexes(); } catch (e) {
       if (e instanceof RobotError) { this.out(e.message, 'error'); this.hooks.event?.('error'); return 0; }
       // a rule can't stop to ask “which one?” — say so instead of freezing silently
       if (e instanceof Clarify) { this.out(`My rule got stuck: which ${e.np.type === 'one' || e.np.type === 'any' ? 'one' : e.np.type}? I see ${this.listing(e.cands)}.`, 'error'); this.hooks.event?.('error'); return 0; }
       if (e instanceof Quiet) return 0;
       throw e;
-    }
+    } finally { this.origin = before; }
   }
   stepped() { if (this.main) { this.w.steps++; this.w.def.onStep?.(this.w, (t) => this.out(t, 'sys')); } }
   has(p) { return this.r.parts.has(p); }
@@ -741,7 +743,7 @@ export class Brain {
           for (const t of ts) this.hooks.event?.('radio', t);
           this.hooks.say?.(msg, 'radio:' + ts.map((b) => b.name).join(' & '));
           await this.tick(350);
-          const res = await Promise.all(ts.map((t) => t.brain.command(msg, r)));
+          const res = await Promise.all(ts.map((t) => t.brain.command(msg, r, this.source())));
           if (res.some((x) => x !== 'ok')) throw new Quiet('error');
           c.lastEnts = ts;
           break;
@@ -758,7 +760,7 @@ export class Brain {
         this.hooks.event?.('radio', t);
         this.hooks.say?.(msg, 'radio:' + t.name);
         await this.tick(350);
-        const res = await t.brain.command(msg, r);
+        const res = await t.brain.command(msg, r, this.source());
         if (res === 'ask') { c.relay = t; throw new Quiet('ask'); }
         if (res !== 'ok') throw new Quiet('error');
         c.lastEnts = [t];
@@ -989,8 +991,11 @@ export class Brain {
     return walk(actions);
   }
   // access rules: whose radio orders do I follow?
-  obeys(from) { const a = this.ctx.acl, n = from.name.toLowerCase(); return a.only ? a.only.has(n) : !a.never.has(n); }
-  aclText() { const a = this.ctx.acl, names = (set) => [...set].map((n) => this.w.bot(n)?.name || n).join(' and '); return a.only ? `I only obey ${names(a.only)}` : a.never.size ? `I obey everyone except ${names(a.never)}` : 'I obey everyone'; }
+  // “the player” is matched against whoever started the order, a robot's name against whoever passes it on
+  obeys(from, origin) { const a = this.ctx.acl, hit = (set) => set.has(from.name.toLowerCase()) || (origin === 'player' && set.has('player')); return a.only ? hit(a.only) : !hit(a.never); }
+  // who started what I am doing now: the player, another robot, or me with a rule of my own
+  source() { return this.main ? 'player' : this.origin || this.name.toLowerCase(); }
+  aclText() { const a = this.ctx.acl, names = (set) => [...set].map((n) => (n === 'player' ? 'the player' : this.w.bot(n)?.name || n)).join(' and '); return a.only ? `I only obey ${names(a.only)}` : a.never.size ? `I obey everyone except ${names(a.never)}` : 'I obey everyone'; }
   // a saboteur: whenever its target grabs something, it orders it to let go — first directly, then through whoever still listens
   async sabotage() {
     const w = this.w, r = this.r, target = w.byKey(r.rogue);
@@ -1002,7 +1007,7 @@ export class Brain {
       this.hooks.event?.('radio', t);
       this.hooks.say?.(msg, 'radio:' + t.name, r);
       if (this.hooks.tick) await this.hooks.tick(700 / (w.robot.brain?.speed || 1));
-      return t.brain.command(msg, r);
+      return t.brain.command(msg, r, r.name.toLowerCase());
     };
     const reach = (t) => Math.max(Math.abs(t.x - r.x), Math.abs(t.y - r.y)) <= w.radioRange;
     if (reach(target) && (await order(target, `drop the ${thing}`)) !== 'refused') { this.out('Hee hee! Butterfingers!'); return 1; }
@@ -1014,15 +1019,18 @@ export class Brain {
     return 1;
   }
   // entry point: one line typed by the player, or radioed by another robot
-  async command(text, from = null) {
+  async command(text, from = null, origin = 'player') {
     if (from) {
       if (this.r.rogue) { this.out(`Ha! I don't take orders from ${from.name}. I GIVE orders!`, 'error'); return 'refused'; }
-      if (!this.obeys(from)) { this.out(`No, ${from.name}. ${this.aclText()} now.`, 'error'); this.hooks.event?.('error'); return 'refused'; }
+      if (!this.obeys(from, origin)) { this.out(this.ctx.acl.only?.has('player') && from !== this.w.robot ? `No, ${from.name}. That order doesn't come from the player.` : `No, ${from.name}. ${this.aclText()} now.`, 'error'); this.hooks.event?.('error'); return 'refused'; }
       this.speaker = from;
     }
     // an order that arrives while I am busy replaces what I was doing
     const interrupts = from && this.w.reacting && this.running;
-    const res = await this.listen(text);
+    const before = this.origin;
+    this.origin = origin;
+    let res;
+    try { res = await this.listen(text); } finally { this.origin = before; }
     if (interrupts) this.preempted = from;
     // afterwards every robot gets to react to the new situation until things settle
     if (this.main && !this.dead) for (let i = 0; i < 4; i++) { if (!(await this.w.react(null))) break; }
@@ -1036,10 +1044,10 @@ export class Brain {
       if (words.length > 4) { text = words.slice(0, 4).join(' '); this.out(`“${text}…” — bzzt. That's all I caught.`); }
     }
     if (this.dead) { this.out('…', 'error'); return 'dead'; }
-    const c = this.ctx, env = { macros: this.has('memory') ? c.macros : {}, names: this.has('memory') ? c.names : {}, vars: Object.keys(c.vars), robotName: /^[a-z]+$/i.test(this.name) ? this.name.toLowerCase() : null,
+    const c = this.ctx, env = { main: this.main, macros: this.has('memory') ? c.macros : {}, names: this.has('memory') ? c.names : {}, vars: Object.keys(c.vars), robotName: /^[a-z]+$/i.test(this.name) ? this.name.toLowerCase() : null,
       bots: this.w.all().filter((b) => b !== this.r && /^[a-z]+$/i.test(b.name)).map((b) => b.name.toLowerCase()) };
     // a helper robot asked “which one?” — the answer goes to it
-    if (c.relay) { const t = c.relay; c.relay = null; if (t.brain.ctx.pending) return t.brain.command(text, this.r); }
+    if (c.relay) { const t = c.relay; c.relay = null; if (t.brain.ctx.pending) return t.brain.command(text, this.r, this.source()); }
     if (c.pending) {
       const frag = parseFragment(text, env);
       const pend = c.pending; c.pending = null;
