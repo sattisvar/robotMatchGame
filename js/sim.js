@@ -96,6 +96,8 @@ export class World {
     this.look();
     for (const e of this.ents) if (e.type === 'plate') e.pressed = this.occupied(e.x, e.y);
     for (const d of this.ents) {
+      // airlock: this door is always the opposite of its twin
+      if (d.type === 'door' && d.not) { const open = !this.byKey(d.not).open; if (open || !this.occupied(d.x, d.y)) d.open = open; continue; }
       if (d.type !== 'door' || !(d.needs || d.any)) continue;
       const on = (sw) => (sw.type === 'plate' ? sw.pressed : !!sw.on);
       // needs: every switch; any: one switch among several is enough
@@ -552,9 +554,12 @@ export class Brain {
       this.out(`*click* — ${this.desc(b)} is now ${b.on ? 'ON' : 'OFF'}. ${multi.open ? 'The door is open!' : `The door still needs ${left} more.`}`);
     } else if (door) {
       if (door.open && this.w.occupied(door.x, door.y)) throw new RobotError('Something is standing in the doorway — the door refuses to close.');
+      const twin = this.w.ents.find((d) => d.type === 'door' && d.not === door.key);
+      if (twin && twin.open && this.w.occupied(twin.x, twin.y)) throw new RobotError('Something is standing in the doorway — the airlock refuses to switch.');
       door.open = !door.open;
+      if (twin) this.w.update();
       this.hooks.event?.('door', door);
-      this.out(`*click* — ${this.desc(door)} is now ${door.open ? 'open' : 'closed'}.`);
+      this.out(twin ? '*click* — the airlock switches: one door closes, the other opens.' : `*click* — ${this.desc(door)} is now ${door.open ? 'open' : 'closed'}.`);
     } else this.out('*click* — nothing seems to happen.');
     await this.tick(300);
   }

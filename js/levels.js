@@ -350,4 +350,14 @@ export const LEVELS = [
       S: bot('Screw', 0x4dabf7, [...BASE, 'arm', 'sequencer', 'coref', 'logic', 'radio'], 1), N: bot('Nail', 0xf06595, [...BASE, 'arm', 'sequencer', 'coref', 'logic', 'radio'], 1) },
     goal: (w) => w.byKey('n').contents.length === 1,
   },
+  {
+    id: 'airlock', title: 'The Airlock', part: [], must: ['radio'], par: 1, bonus: true,
+    goalText: 'All three balls in the bin',
+    hints: ['repeat 3 times:', 'pick up a ball', 'go to the pad', 'tell Nail "press the button"', 'put it in the bin', 'then'],
+    sol: ['repeat 3 times: pick up a ball, go to the pad, tell Nail "press the button", put it in the bin, go to the pad, tell Nail "press the button"'],
+    map: ['o..#.#...', 'o..ARB..n', 'o..#p#...', '###===###', '..N...u..'], dir: 1,
+    legend: { o: ball('red'), n: BIN, p: pad('blue'), u: { type: 'button', color: 'red', door: 'A' },
+      A: { type: 'door', color: null, open: true }, B: { type: 'door', color: null, open: false, not: 'A' }, N: bot('Nail', 0xf06595, [...BASE, 'arm', 'sequencer', 'coref'], 1) },
+    goal: (w) => w.byKey('n').contents.length === 3,
+  },
 ];
