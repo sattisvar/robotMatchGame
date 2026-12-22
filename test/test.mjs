@@ -293,6 +293,34 @@ ok([1, 2, 3].every((n) => docWin('steps', n).length > 5), 'Doc reacts to a win')
   r = await play(lv, ['Nail, go to the elevator', 'Screw, press the red button', 'Screw, press the red button']);
   ok(r.w.upstairs(r.w.bot('nail')) && r.log.at(-1).includes('already up'), 'lift: carries its rider, second press does nothing');
 }
+// quotes group a radio message: what follows the closing quote is for my robot
+{
+  const env = { bots: ['nail', 'screw'], robotName: 'bolt' };
+  const shape = (t) => { const p = parse(t, env); return p.ok ? p.actions.map((a) => (a.act === 'tell' ? `${a.bot}<${a.text}>` : a.act)).join(' ') : 'ERR ' + p.error; };
+  const same = (t, want) => ok(shape(t) === want, `quotes: ${t} → ${shape(t)}, wanted ${want}`);
+  const mv = shape('go forward');
+  same('Go forward and tell Nail "switch on the lamp" and go backward.', `${mv} nail<switch on the lamp> ${mv}`);
+  same('go forward and tell Nail “switch on the lamp” and go backward', `${mv} nail<switch on the lamp> ${mv}`);
+  same("tell Nail 'don't move' then go backward", `nail<don't move> ${mv}`);
+  same('Nail, "go forward and turn left", go backward', `nail<go forward and turn left> ${mv}`);
+  same('tell Nail to "go forward" and tell Screw "turn left" and go backward', `nail<go forward> screw<turn left> ${mv}`);
+  same('tell Nail "switch on the lamp." Go backward', `nail<switch on the lamp> ${mv}`);
+  same('tell Nail “tell Screw “turn left” and go forward” and go backward', `nail<tell Screw “turn left” and go forward> ${mv}`);
+  same('tell Nail "come to me" and go backward', `nail<come to @sender> ${mv}`);
+  same('tell Nail to go forward and go backward', 'nail<go forward and go backward>');
+  same('tell Nail "go forward and go backward', 'nail<go forward and go backward>');
+  same('Nail, whenever the door is open, tell Screw to go forward', 'nail<whenever the door is open, tell screw to go forward>');
+  ok(shape('tell Nail "" and go backward').startsWith('ERR'), 'quotes: empty message refused');
+  const pr = LEVELS.find((l) => l.id === 'parade');
+  let r = await play(pr, ['go forward and tell Nail "go forward" and go backward']);
+  const n = r.w.bot('nail'), b0 = r.w.robot;
+  ok(n.y === n.home.y + 1 && b0.y === b0.home.y && r.b.stats.commands === 1, `quotes: Nail moves once, Bolt goes and comes back (${n.y - n.home.y}, ${b0.y - b0.home.y})`);
+  const lf = LEVELS.find((l) => l.id === 'lift');
+  r = await play(lf, ['tell Nail "tell Screw \'go forward\' and go forward" and go forward']);
+  ok(r.w.all().every((x) => x.x === x.home.x + 1), 'quotes: nested message, each robot does its own part');
+  r = await play(lf, ['Nail "go to the lift", Screw "press the red button", Nail "press the blue button", go to the lift, Screw "press the red button", pick up the ball, go to the lift, Nail "press the blue button", put the ball in the bin']);
+  ok(lf.goal(r.w) && r.b.stats.commands === 1, 'quotes: the Mezzanine in one sentence, commands ' + r.b.stats.commands);
+}
 ok(!parse('flibber the wotsit').ok, 'nonsense rejected');
 console.log(fails ? `${fails} FAILED` : 'ALL PASSED');
 process.exit(fails ? 1 : 0);

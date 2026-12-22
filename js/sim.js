@@ -14,7 +14,7 @@ export const PARTS = {
   logic: { name: 'Logic Core', icon: '🧠', kind: 'chip', desc: 'Conditions, loops and negation: “if … otherwise”, “repeat 3 times”, “not red”.', try: 'if the lamp is on, go to the red pad, otherwise go to the blue pad' },
   memory: { name: 'Memory Bank', icon: '💾', kind: 'chip', desc: 'Learn new words and names: “tidy means …”, “call the crate bob”, “again”.', try: 'tidy means put all the balls in the bin' },
   gauge: { name: 'Energy Gauge', icon: '⚡', kind: 'chip', desc: 'Self-monitoring: I can reason about my own energy and compare numbers (“below 30”).', try: 'how much energy do you have? · if your energy is below 30, charge' },
-  radio: { name: 'Radio', icon: '📡', kind: 'body', desc: 'Talk to other robots: pass on orders, questions and even new words.', try: 'tell Screw to press the red button · Screw, what do you see?' },
+  radio: { name: 'Radio', icon: '📡', kind: 'body', desc: 'Talk to other robots: pass on orders, questions and even new words. Put the message in quotes to say where it ends.', try: 'tell Screw to press the red button · Screw, what do you see? · tell Screw "go forward" and turn left' },
   rank: { name: 'Comparator', icon: '⚖️', kind: 'chip', desc: 'Ranking and comparing. I can’t measure weight or size, but I can compare two things — and count in order: “second”, “last”, “heaviest”, “for each”.', try: 'put the second ball from the left in the bin · is the red crate heavier than the blue one? · for each ball, put it in the bin · are there more red balls than blue ones?' },
   fuzzy: { name: 'Fuzzy Matcher', icon: '🩹', kind: 'chip', desc: 'Spell correction by edit distance: I can survive typos.', try: 'piant all the craets bleu' },
 };
