@@ -13,6 +13,7 @@ export const CHAPTERS = {
   inspection: 'Chapter 7 · Final inspection',
   fair: 'The Robot Fair',
   encore: 'Bonus · The closing show',
+  tour: 'Bonus · The world tour',
 };
 
 // mission id → [chapter, what Doc says]
@@ -55,6 +56,9 @@ export const STORY = {
   lift: ['encore', 'Packing up after the fair — and my lucky ball is still on the mezzanine! The lift has no buttons inside, a design I now regret: the red button down here sends it up, the blue one up there sends it down, and neither can be reached from the lift. One robot cannot do this. I am not sure two can. And remember: Bolt takes orders from you alone — never from another robot.'],
   airlock: ['encore', 'Clean-room rules: three balls to bring across my airlock, where only one door is ever open. Nail sits in the booth with the button. The trick is telling Nail when to stop listening! Put the message in quotes — tell Nail "press the button" — and whatever follows is for Bolt again. Can you say the whole job in one breath?'],
   obey: ['encore', 'Remember Zig? I mended the wiring, but not the manners! Zig has found a radio and shouts orders at everybody — and my robots are far too polite to refuse. Screw is out of your reach, so everything goes through Nail. Decide who obeys whom: “never obey …” or “obey only …”. And think about who Nail listens to!'],
+  lookout: ['tour', 'A world tour — they loved us at the fair! First stop, a tower with a lift, and the ball for tonight’s show is at the top. The only button is in Screw’s machine room, behind a solid wall: Screw never sees who is on the lift. Nail sees it all through the window. My radios reach just 4 tiles, so once Bolt is on the lift, nobody hears it. Robots can watch each other now — agree on something before you go!'],
+  liar: ['tour', 'Carnival! Everybody wears a mask — including Zig, who sneaked in dressed as one of my helpers. The ball behind that door is red or blue; the button of its colour opens the door, the other one jams it for good. Nail and Screw can both see the ball, but one of them is really Zig, and Zig always says the opposite of the truth. Bolt can ask: “if Nail sees …”. What could you ask that you already know the answer to?'],
+  vault: ['tour', 'Last stop: a bank asked me to test its vault. The rule is simple — if exactly one of the two lamps is on, press the green button; if they are both on or both off, press the yellow one. Three right presses in a row and it opens. The catch: the lamps change after every press! Bolt can now weigh several things at once, with “and”, “or” and “both”. One sentence should do it.'],
 };
 
 // what Doc says when a mission is won, by number of stars

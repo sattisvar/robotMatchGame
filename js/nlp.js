@@ -49,7 +49,9 @@ add('door gate', 'NOUN', 'door');
 add('lift elevator', 'NOUN', 'lift');
 add('obey trust', 'VERB', 'obey');
 add('ignore distrust', 'VERB', 'ignore');
-add('only', 'ONLY', 'only');
+add('only exactly', 'ONLY', 'only');
+add('same equal alike identical', 'SAME', 'same'); add('different unequal', 'SAME', 'different');
+add('reach enter', 'VERB', 'go'); add('neither none no', 'NONE', 0);
 add('player', 'PLAYER', 'player');
 add('lamp light lantern bulb', 'NOUN', 'lamp');
 add('pad mat platform marker zone spot', 'NOUN', 'pad');
@@ -138,6 +140,7 @@ add('when', 'LOGIC', 'when');
 add('until till', 'LOGIC', 'until');
 add('while', 'LOGIC', 'while');
 add('unless', 'LOGIC', 'unless');
+add('or', 'OR'); add('see', 'SEE'); add('either', 'FILLER');
 add('otherwise else', 'LOGIC', 'else');
 add('time', 'TIMES');
 add('twice', 'NTIMES', 2);
@@ -196,10 +199,10 @@ const PHRASES = [
   .sort((a, b) => b.words.length - a.words.length);
 
 const CONTRACTIONS = [[/\bdon'?t\b/g, 'do not'], [/\bdoesn'?t\b/g, 'does not'], [/\bisn'?t\b/g, 'is not'], [/\baren'?t\b/g, 'are not'],
-  [/\bwhat's\b/g, 'what is'], [/\bwhere's\b/g, 'where is'], [/\bit's\b/g, 'it is'], [/\bi'd\b/g, 'i would'],
+  [/\bwhat's\b/g, 'what is'], [/\bwhere's\b/g, 'where is'], [/\bit's\b/g, 'it is'], [/\bi'd\b/g, 'i would'], [/\bi'm\b/g, 'i am'],
   [/\bthere's\b/g, 'there is'], [/\byou're\b/g, 'you are'], [/\bcan't\b/g, 'can not'], [/\bthat's\b/g, 'that is']];
 
-const IRREGULAR = { went: 'go', took: 'take', put: 'put', got: 'get', boxes: 'box', bushes: 'bush', batteries: 'battery', held: 'hold', lit: 'lit', is: 'is', this: 'this', does: 'does', its: 'it', bus: 'bus', times: 'time' };
+const IRREGULAR = { went: 'go', took: 'take', put: 'put', got: 'get', boxes: 'box', bushes: 'bush', batteries: 'battery', held: 'hold', lit: 'lit', is: 'is', this: 'this', does: 'does', has: 'have', its: 'it', bus: 'bus', times: 'time' };
 
 function lemma(w) {
   if (LEX.has(w)) return { w, pl: false };
@@ -263,7 +266,7 @@ function closeQuote(s, i) {
 }
 // inside quotes “me” is the robot reading them out — but words in a quote within the quote are someone else's
 function speakerIsMe(body) {
-  const sub = (t) => t.replace(/\b(to|near|by|behind|beside|of|from|towards?|only|obey|ignore|trust) me\b/gi, '$1 @sender');
+  const sub = (t) => t.replace(/\b(to|near|by|behind|beside|of|from|towards?|only|obey|ignore|trust) me\b/gi, '$1 @sender').replace(/\b(?:i am|i[’']m)\b/gi, '@sender is').replace(/\bi (see|have)\b/gi, (_, v) => '@sender ' + (/see/i.test(v) ? 'sees' : 'has'));
   let out = '', at = 0;
   for (let i = 0; i < body.length; i++) {
     if (!/["“«'‘]/.test(body[i]) || isLetter(body[i - 1])) continue;
@@ -342,6 +345,9 @@ export function tokenize(text, env = {}) {
 const REL_PREPS = new Set(['next_to', 'near', 'in', 'on', 'left_of', 'right_of', 'north_of', 'south_of', 'east_of', 'west_of']);
 const DEST_PREPS = new Set([...REL_PREPS, 'to', 'into', 'onto', 'at']);
 
+// “unless” / “while” turn a whole condition around
+const flip = (c) => { if (c.some) c.unless = !c.unless; else c.neg = !c.neg; };
+
 class Parser {
   constructor(tokens, env, notes, needs, depth = 0) {
     this.t = tokens; this.p = 0; this.env = env; this.notes = notes; this.needs = needs; this.depth = depth; this.lastFrame = null; this.rels = 0;
@@ -417,7 +423,7 @@ class Parser {
       const neg = this.eat('LOGIC').sem === 'unless';
       this.need('logic', 'a condition (“if”)');
       const cond = this.cond();
-      if (neg) cond.neg = !cond.neg;
+      if (neg) flip(cond);
       while (this.is('SEP', ',') || this.is('SEP', 'then')) this.p++;
       const then = this.body(false);
       return { act: 'if', cond, then, else: this.elseBranch() };
@@ -438,7 +444,7 @@ class Parser {
       const neg = this.eat('LOGIC').sem === 'while';
       this.need('logic', 'a loop with a stop condition (“until”)');
       const cond = this.cond();
-      if (neg) cond.neg = !cond.neg;
+      if (neg) flip(cond);
       while (this.is('SEP', ',') || this.is('SEP', 'then')) this.p++;
       return { act: 'until', cond, body: this.body(false) };
     }
@@ -480,13 +486,13 @@ class Parser {
       const neg = this.eat('LOGIC').sem === 'unless';
       this.need('logic', 'a condition (“if”)');
       const cond = this.cond();
-      if (neg) cond.neg = !cond.neg;
+      if (neg) flip(cond);
       node = { act: 'if', cond, then: [node], else: null };
     } else if (this.is('LOGIC', 'until') || this.is('LOGIC', 'while')) {
       const neg = this.eat('LOGIC').sem === 'while';
       this.need('logic', 'a loop with a stop condition (“until”)');
       const cond = this.cond();
-      if (neg) cond.neg = !cond.neg;
+      if (neg) flip(cond);
       node = { act: 'until', cond, body: [node] };
     } else if (this.is('LOGIC', 'when') || this.is('LOGIC', 'whenever')) {
       const once = this.eat('LOGIC').sem === 'when';
@@ -524,9 +530,76 @@ class Parser {
     if (c) this.need('gauge', 'a question about my own energy');
     return c;
   }
+  // "A and B or C": “and” binds tighter than “or”
   cond() {
+    const start = this.p, any = [];
+    do {
+      const all = [this.simpleCond()];
+      for (let c; (c = this.moreCond(() => this.is('SEP', 'and'))); ) all.push(c);
+      any.push(all.length > 1 ? { kind: 'and', parts: all } : all[0]);
+      if (!this.is('OR')) break;
+      this.p++;
+    } while (true);
+    const c = any.length > 1 ? { kind: 'or', parts: any } : any[0];
+    c.text = this.textOf(start, this.p);
+    return c;
+  }
+  // after “and” there may be another condition — or already the thing to do
+  moreCond(joined) {
+    if (!joined()) return null;
+    const save = this.p, needs = new Map(this.needs), tags = this.t.map((t) => [t.tag, t.sem]);
+    this.p++;
+    try { return this.simpleCond(); } catch (e) {
+      if (!(e instanceof ParseError)) throw e;
+      this.p = save;
+      this.needs.clear(); for (const [k, v] of needs) this.needs.set(k, v);
+      this.t.forEach((t, i) => { [t.tag, t.sem] = tags[i]; });
+      return null;
+    }
+  }
+  // is the token a robot — one of the others, or me called by my own name?
+  robotAhead(off = 0) { const t = this.t[this.p + off]; return !!t && (this.is('BOT', undefined, off) || (!!this.env.robotName && t.text === this.env.robotName)); }
+  // "Nail is on the pad", "Nail is holding a ball", "Nail sees a red ball"
+  robotCond() {
+    const own = !this.is('BOT'), start = this.p;
+    let np;
+    if (own) { this.t[this.p].tag = 'BOT'; this.p++; np = { bot: this.env.robotName, text: this.env.robotName }; } else np = this.np({ subject: true });
+    const who = own ? null : np.bot, name = this.textOf(start, this.p), word = () => (this.end ? '' : this.t[this.p].text);
+    if (who === 'everyone') this.fail('Everyone at once? Name the robot I should watch.');
+    let neg = false;
+    const thing = (msg) => { if (this.is('PRON', 'you') && msg === 'sees') { this.p++; return { bot: this.env.robotName, text: 'you' }; } const o = this.np(); if (!o) this.fail(`${name} ${msg} what? I found ${this.here()}.`); return o; };
+    if (this.is('AUX', 'do') || word() === 'can') { this.p++; neg = !!this.eat('NEG'); }
+    if (this.eat('SEE')) {
+      if (who) this.need('radio', `a question for another robot (what does ${name} see?)`);
+      return who ? { kind: 'sees', who, np: thing('sees'), neg } : { kind: 'exists', np: thing('sees'), neg };
+    }
+    const has = () => (this.is('VERB', 'pick') || word() === 'has' || word() === 'have' || word() === 'got');
+    if (has()) { this.p++; return { kind: 'holding', who, np: thing('is holding'), neg }; }
+    // "Nail stands on the lift", "Nail reaches the lift"
+    const mv = !neg && word().match(/^(stands?|sits|waits|gets|steps|goes|arrives|reaches|enters)$/);
+    if (mv) {
+      this.p++;
+      let prep = this.is('PREP') ? this.eat('PREP').sem : 'at';
+      if (!REL_PREPS.has(prep) || prep === 'in') prep = 'at';
+      const rel = { prep, np: thing(mv[1]) };
+      this.need('spatial', 'a spatial relation');
+      return who || np.and ? { kind: 'is', np, neg, rel } : { kind: 'self', neg, rel };
+    }
+    if (!this.eat('AUX', 'is')) this.fail(`I expected “is”, “has” or “sees” after ${name}, but found ${this.here()}.`);
+    if (this.is('NEG') && this.is('VERB', 'pick', 1)) { this.p++; neg = true; }
+    if (has()) { this.p++; return { kind: 'holding', who, np: thing('is holding'), neg }; }
+    if (this.is('CMPADJ')) return this.cmpTail(np);
+    if (/^(standing|waiting|sitting)$/.test(word())) this.p++;
+    const pr = this.pred();
+    if (!pr.rel) this.fail(`I can check where ${name} is, what it holds or what it sees — not that.`);
+    return who || np.and ? { kind: 'is', np, ...pr } : { kind: 'self', ...pr };
+  }
+  simpleCond() {
+    if (!this.robotAhead()) while (this.is('FILLER') && !this.robotAhead()) this.p++;
     const start = this.p;
     let c;
+    if (this.robotAhead()) { c = this.robotCond(); c.text = this.textOf(start, this.p); return c; }
+    if (this.t[start] && (this.t[start].text === 'i' || this.is('PLAYER') || (this.is('DET') && this.is('PLAYER', undefined, 1)))) this.fail('The player is at the controls, not on the map — I can’t check that.');
     if ((c = this.energyCond())) { /* numeric self-monitoring */ }
     else if (this.is('STATE')) c = { kind: this.eat('STATE').sem };
     else if (this.is('PRON', 'you') && this.is('AUX', 'is', 1) && (this.is('PREP', undefined, 2) || (this.is('NEG', undefined, 2) && this.is('PREP', undefined, 3)))) {
@@ -547,10 +620,20 @@ class Parser {
         c = { kind: k === 'holding' ? 'holding' : 'exists', np };
       }
     } else {
-      const np = this.np({ noRel: false });
+      // "exactly one of the two lamps is on", "at least two balls are red", "no lamp is on"
+      let some = null;
+      const op = this.is('CMP') && this.is('NUM', undefined, 1) ? this.eat('CMP').sem : (this.is('ONLY') && this.is('NUM', undefined, 1) && this.eat('ONLY'), '=');
+      if ((this.is('NUM') && !this.is('AUX', undefined, 1)) || this.is('NONE')) {
+        some = { op, n: (this.eat('NONE') || this.eat('NUM')).sem };
+        this.eat('OF');
+      }
+      const np = this.np({ subject: true });
+      if (np && some) { np.num = null; np.super = np.super || undefined; }
       if (!np) this.fail(`After “if” I expected a condition like “the door is open”, but found ${this.here()}.`);
       if (!this.eat('AUX', 'is')) this.fail(`I expected “is” in the condition, but found ${this.here()}.`);
-      c = this.is('CMPADJ') ? this.cmpTail(np) : { kind: 'is', np, ...this.pred() };
+      const off = (this.is('NEG') ? 1 : 0), same = this.cand('SAME', undefined, off) || (this.is('DET', undefined, off) && this.cand('SAME', undefined, off + 1));
+      if (same) { while (!this.is('SAME')) this.p++; this.eat('SAME'); c = { kind: 'same', np, neg: (same.sem === 'different') !== !!off }; }
+      else c = this.is('CMPADJ') ? this.cmpTail(np) : { kind: 'is', np, some, ...this.pred() };
     }
     c.text = this.textOf(start, this.p);
     return c;
@@ -590,7 +673,7 @@ class Parser {
     const neg = !!this.eat('NEG');
     if (neg) this.need('logic', 'negation (“not”)');
     if (this.is('ADJ')) return { neg, adj: this.eat('ADJ').sem };
-    if (this.is('PART', 'on') || this.is('PART', 'off')) return { neg, adj: { k: 'state', v: this.eat('PART').sem } };
+    if ((this.is('PART', 'on') && !this.canStartNP(1)) || this.is('PART', 'off')) return { neg, adj: { k: 'state', v: this.eat('PART').sem } };
     if (this.is('PREP') && REL_PREPS.has(this.cand('PREP').sem)) {
       const prep = this.eat('PREP').sem;
       const np = this.np();
@@ -699,6 +782,8 @@ class Parser {
         const at = (tag, sem, k) => this.t[e + k] && this.t[e + k].cands.some((c) => c.tag === tag && (sem === undefined || c.sem === sem));
         if (at('SEP', '.', 0)) break;
         if (lead && at('SEP', ',', 0)) { lead = false; continue; }
+        // "…, whenever the lamp is on and Screw is on the pad, …": still the condition
+        if (lead && at('SEP', 'and', 0) && at('BOT', undefined, 1) && this.t[e + 2] && /^(is|has|sees|does|can)$/.test(this.t[e + 2].text)) continue;
         if (at('SEP', undefined, 0)) { let k = 1; while (at('SEP', undefined, k) || at('FILLER', undefined, k)) k++; if (at('BOT', undefined, k) || (at('VERB', 'tell', k) && at('BOT', undefined, k + 1))) break; }
       }
       if (e === s) this.fail(`Tell ${bot} what? Try “tell ${bot} to press the button”.`);
@@ -712,7 +797,13 @@ class Parser {
         if (typeof t.fixedFrom === 'string') t.text = t.fixedFrom;
         delete t.fixedFrom;
         const after = k > 0 && words[k - 1].cands, orders = after && after.some((c) => c.tag === 'ONLY' || (c.tag === 'VERB' && (c.sem === 'obey' || c.sem === 'ignore')));
-        t.out = (after && (orders || after.some((c) => c.tag === 'PREP')) && who[t.text]) || t.text;
+        // "whenever I am on the lift" / "tell Nail to … when you are on the lift"
+        const cl = t.text.match(/^(i|you)(?: (are holding|are carrying|have|hold|can see|see))?$/), next = words[k + 1] && words[k + 1].text;
+        const subj = cl && after && after.some((c) => c.tag === 'LOGIC' || c.tag === 'OR' || c.sem === 'and') && who[cl[1] === 'i' ? 'me' : 'you'];
+        if (subj && (cl[2] || /^(am|are|see|have)$/.test(next))) {
+          t.out = subj + (cl[2] ? ' ' + { are: 'is holding', have: 'has', hold: 'has', can: 'sees', see: 'sees' }[cl[2].split(' ')[0]] : '');
+          if (!cl[2]) words[k + 1].be = { am: 'is', are: 'is', see: 'sees', have: 'has' }[next];
+        } else t.out = t.be || (after && (orders || after.some((c) => c.tag === 'PREP')) && who[t.text]) || t.text;
         t.tag = t.cands.some((c) => c.tag === 'BOT') ? 'BOT' : 'QUOTE';
       });
       this.p = e;
@@ -721,6 +812,22 @@ class Parser {
     }
     if (this.is('VERB', 'tell')) this.fail('Tell whom? I expected a robot’s name, like “tell Screw to …”.');
     if (this.is('WH')) return this.question();
+    // "does Nail see a ball?" / "is Nail holding a ball?"
+    if (this.is('BOT', undefined, 1) && (this.is('AUX', 'do') || (this.is('AUX', 'is') && this.is('VERB', 'pick', 2)))) {
+      const [aux, who] = this.t.splice(this.p, 2);
+      this.t.splice(this.p, 0, who, aux); // read it as a statement: "Nail does see a ball"
+      let cond;
+      try { cond = this.robotCond(); } finally { this.t.splice(start, 2, aux, who); }
+      cond.text = this.textOf(start, this.p);
+      return { act: 'query', q: 'cond', cond };
+    }
+    // "are you Zig?"
+    if (this.is('AUX', 'is') && this.is('PRON', 'you', 1) && this.t[this.p + 2] && !this.is('PREP', undefined, 2) && !this.is('SEP', undefined, 2)) {
+      this.p += 2; this.eat('DET');
+      const t = this.t[this.p++], name = typeof t.fixedFrom === 'string' ? t.fixedFrom : t.text;
+      delete t.fixedFrom; t.text = name; t.tag = 'NAME';
+      return { act: 'query', q: 'areyou', name };
+    }
     if (this.is('AUX', 'is')) {
       this.eat('AUX');
       const np = this.np({ noRel: true });
@@ -742,11 +849,17 @@ class Parser {
 
   question() {
     const q = this.eat('WH').sem;
+    // "what does Nail see?": ask Nail
+    if (q === 'what' && this.is('AUX', 'do') && this.is('BOT', undefined, 1) && this.is('SEE', undefined, 2)) {
+      this.p++; const bot = this.eat('BOT').sem; this.eat('SEE');
+      this.need('radio', `a question for another robot (“${bot}”)`);
+      return { act: 'tell', bot, text: 'what do you see?' };
+    }
     const wantNP = (msg) => { const np = this.np(); if (!np) this.fail(msg + ` (found ${this.here()})`); return np; };
     const tail = () => { while (this.eat('WH', 'seeq') || this.eat('COND') || this.eat('FILLER') || this.eat('PRON', 'there') || this.eat('PRON', 'here')); };
     let node;
     if (q === 'where') { this.eat('AUX'); node = { act: 'query', q: 'where', np: wantNP('Where is what?') }; this.eat('AUX'); }
-    else if (q === 'count') { node = { act: 'query', q: 'count', np: wantNP('How many of what?') }; this.eat('AUX'); tail(); if (this.is('PREP')) { const save = this.p; const prep = this.eat('PREP').sem; const rn = REL_PREPS.has(prep) && this.np(); if (rn) { node.np.rel = { prep, np: rn }; this.need('spatial', 'a spatial relation'); } else this.p = save; } }
+    else if (q === 'count') { node = { act: 'query', q: 'count', np: wantNP('How many of what?') }; this.eat('AUX'); if ((this.is('PART', 'on') && !this.canStartNP(1)) || this.is('PART', 'off')) node.np.adjs?.push({ k: 'state', v: this.eat('PART').sem }); else if (this.is('ADJ')) node.np.adjs?.push(this.eat('ADJ').sem); tail(); if (this.is('PREP')) { const save = this.p; const prep = this.eat('PREP').sem; const rn = REL_PREPS.has(prep) && this.np(); if (rn) { node.np.rel = { prep, np: rn }; this.need('spatial', 'a spatial relation'); } else this.p = save; } }
     else if (q === 'energy') { this.need('gauge', 'a question about my own energy'); while (this.eat('AUX') || this.eat('COND') || this.eat('WH', 'holdq') || this.eat('LOW') || (this.is('PRON', 'you') && ++this.p) || this.eat('VERB') || this.eat('PART')); node = { act: 'query', q: 'energy' }; }
     else if (q === 'color') { this.eat('AUX'); node = { act: 'query', q: 'color', np: wantNP('What color is what?') }; this.eat('AUX'); }
     else if (q === 'seeq' && this.countAhead()) { const s0 = this.p; const cond = this.countCmp(); cond.text = this.textOf(s0, this.p); node = { act: 'query', q: 'cond', cond }; }
@@ -890,7 +1003,7 @@ class Parser {
       }
       case 'say': {
         const s = this.p;
-        while (!this.end && !this.is('SEP', '.') && !this.is('SEP', 'then')) this.p++;
+        while (!this.end && !this.is('SEP', '.') && !this.is('SEP', 'then') && !this.is('LOGIC', 'else') && !(this.is('SEP') && this.is('LOGIC', 'else', 1))) this.p++;
         const words = this.t.slice(s, this.p);
         for (const t of words) { if (typeof t.fixedFrom === 'string') t.text = t.fixedFrom; delete t.fixedFrom; t.tag = 'QUOTE'; }
         return { act: 'say', text: words.map((t) => t.text).join(' ') || '…' };
@@ -979,7 +1092,8 @@ class Parser {
       const save = this.p;
       this.p++;
       const next = this.np1(opts);
-      if (!next) { this.p = save; break; }
+      // "you hold a ball and the door is open": that is the start of the next condition, not a second thing
+      if (!next || (!opts.subject && (this.is('AUX', 'is') || this.is('SEE') || (next.bot && !this.end && this.t[this.p].text === 'has')))) { this.p = save; break; }
       list.push(next);
     }
     if (list.length === 1) return first;
@@ -1151,11 +1265,11 @@ export function outline(actions, ind = 0) {
   const lines = [];
   for (const a of actions) {
     switch (a.act) {
-      case 'if': lines.push(`${pad}IF ${a.cond.neg ? 'NOT ' : ''}(${a.cond.text})`, ...outline(a.then, ind + 1)); if (a.else) lines.push(`${pad}ELSE`, ...outline(a.else, ind + 1)); break;
+      case 'if': lines.push(`${pad}IF ${a.cond.neg || a.cond.unless ? 'NOT ' : ''}(${a.cond.text})`, ...outline(a.then, ind + 1)); if (a.else) lines.push(`${pad}ELSE`, ...outline(a.else, ind + 1)); break;
       case 'access': lines.push(`${pad}ACCESS  ${{ only: 'obey only', never: 'never obey', allow: 'obey' }[a.mode]} → ${a.who.join(', ')}`); break;
       case 'tell': lines.push(`${pad}RADIO → ${a.bot}: “${a.text}”`); break;
       case 'rule': lines.push(a.once ? `${pad}WHEN (${a.cond.text})  ← waits, fires once` : `${pad}WHENEVER (${a.cond.text})  ← standing rule`, ...outline(a.body, ind + 1)); break;
-      case 'until': lines.push(`${pad}LOOP UNTIL ${a.cond.neg ? 'NOT ' : ''}(${a.cond.text})`, ...outline(a.body, ind + 1)); break;
+      case 'until': lines.push(`${pad}LOOP UNTIL ${a.cond.neg || a.cond.unless ? 'NOT ' : ''}(${a.cond.text})`, ...outline(a.body, ind + 1)); break;
       case 'forbid': lines.push(`${pad}NEVER  ← standing prohibition`, ...outline([a.inner], ind + 1)); break;
       case 'repeat': lines.push(`${pad}REPEAT ×${a.n}`, ...outline(a.body, ind + 1)); break;
       case 'foreach': lines.push(`${pad}FOR EACH ${describeNP(a.np)}  ← “it” is the current one`, ...outline(a.body, ind + 1)); break;

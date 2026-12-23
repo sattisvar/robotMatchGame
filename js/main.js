@@ -10,12 +10,14 @@ import { DOC_IMG } from './doc-image.js';
 const $ = (id) => document.getElementById(id);
 const DOC = (cls = 'doc') => `<img class="${cls}" src="${DOC_IMG}" alt="Doc, the inventor" width="256" height="256">`;
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-const TAG_COLOR = { BOT: '#4dabf7', VERB: '#ff8a3d', NOUN: '#3dd68c', ADJ: '#60a5fa', SUPER: '#60a5fa', CMPADJ: '#60a5fa', ORD: '#f5c518', EDGE: '#f5c518', MORE: '#f5c518', THAN: '#8b93b8', FOREACH: '#a78bfa', VAR: '#ffe08a', DET: '#8b93b8', QUANT: '#f5c518', NUM: '#f5c518', PREP: '#c084fc', DIR: '#2dd4bf', SEP: '#f472b6', PRON: '#f472b6', LOGIC: '#a78bfa', WH: '#fb7185', COND: '#a78bfa', UNK: '#ff6b6b', MACRO: '#f76b15', NAME: '#f76b15', FILLER: '#5f6788', SOCIAL: '#fb7185', PART: '#ff8a3d', NEG: '#ff6b6b' };
+const TAG_COLOR = { BOT: '#4dabf7', VERB: '#ff8a3d', NOUN: '#3dd68c', ADJ: '#60a5fa', SUPER: '#60a5fa', CMPADJ: '#60a5fa', ORD: '#f5c518', EDGE: '#f5c518', MORE: '#f5c518', THAN: '#8b93b8', FOREACH: '#a78bfa', VAR: '#ffe08a', DET: '#8b93b8', QUANT: '#f5c518', NUM: '#f5c518', PREP: '#c084fc', DIR: '#2dd4bf', SEP: '#f472b6', PRON: '#f472b6', LOGIC: '#a78bfa', OR: '#a78bfa', SEE: '#ff8a3d', WH: '#fb7185', COND: '#a78bfa', UNK: '#ff6b6b', MACRO: '#f76b15', NAME: '#f76b15', FILLER: '#5f6788', SOCIAL: '#fb7185', PART: '#ff8a3d', NEG: '#ff6b6b' };
 
 // the bonus show opens once the sandbox is reached, or earlier with 75 stars
 const SB = LEVELS.findIndex((l) => l.sandbox), BONUS_STARS = 75;
 const starSum = () => Object.values(save.stars).reduce((a, b) => a + b, 0);
-const isOpen = (i) => i <= save.done || (!!LEVELS[i].bonus && (save.done >= SB || starSum() >= BONUS_STARS));
+// the second round opens once every mission of the first one is solved
+const roundOne = () => LEVELS.every((l) => l.bonus !== true || save.stars[l.id]);
+const isOpen = (i) => (LEVELS[i].bonus === 2 ? !!save.stars[LEVELS[i].id] || roundOne() : i <= save.done || (!!LEVELS[i].bonus && (save.done >= SB || starSum() >= BONUS_STARS)));
 const fresh = () => ({ stars: {}, done: 0, name: '', coins: 20, sols: {}, clues: {} });
 let save = fresh();
 // electrons: earned by solving missions (and by new, different solutions), spent on clues
@@ -216,7 +218,7 @@ function win() {
   view.event('win');
   if (level.reveal) log('🔧 ' + nm(level.reveal), 'sys');
   setPlaying(false); platform.happytime();
-  const next = LEVELS[li + 1];
+  const next = LEVELS[li + 1] && isOpen(li + 1) ? LEVELS[li + 1] : null;
   $('win').innerHTML = `<div class="card"><h2>Mission complete!</h2><div class="stars">${'★'.repeat(stars)}<i>${'★'.repeat(3 - stars)}</i></div>
     <p class="docsays">${DOC('doc small')}<span>“${esc(nm(docWin(level.id, stars)))}”</span></p>
     <p>${n} instruction${n === 1 ? '' : 's'} (par ${level.par}). ${esc(tip)}</p>
@@ -237,7 +239,7 @@ function shutdown() {
   $('win').hidden = false;
 }
 function showLevels() {
-  $('levels').innerHTML = `<div class="card"><h2>Missions</h2><div class="lvlgrid">${LEVELS.map((l, i) => `<button data-i="${i}" ${isOpen(i) ? '' : 'disabled'}>${l.sandbox ? '∞' : l.bonus ? '★ Bonus' : i + 1}. ${esc(l.title)}<small>${l.sandbox ? (isOpen(i) ? 'free play' : '🔒') : save.stars[l.id] ? '★'.repeat(save.stars[l.id]) : !isOpen(i) ? (l.bonus ? `🔒 finish the missions or reach ${BONUS_STARS} ★` : '🔒') : '—'}</small></button>`).join('')}</div><button class="primary" id="closelv">Close</button><button class="wipe" id="wipe">Erase all progress…</button></div>`;
+  $('levels').innerHTML = `<div class="card"><h2>Missions</h2><div class="lvlgrid">${LEVELS.map((l, i) => `<button data-i="${i}" ${isOpen(i) ? '' : 'disabled'}>${l.sandbox ? '∞' : l.bonus ? '★ Bonus' : i + 1}. ${esc(l.title)}<small>${l.sandbox ? (isOpen(i) ? 'free play' : '🔒') : save.stars[l.id] ? '★'.repeat(save.stars[l.id]) : !isOpen(i) ? (l.bonus === 2 ? '🔒 solve the first four bonus missions' : l.bonus ? `🔒 finish the missions or reach ${BONUS_STARS} ★` : '🔒') : '—'}</small></button>`).join('')}</div><button class="primary" id="closelv">Close</button><button class="wipe" id="wipe">Erase all progress…</button></div>`;
   $('levels').hidden = false;
 }
 // Wiping the save takes three deliberate steps: a small link, a warning that lists what goes, and typing a word.

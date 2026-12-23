@@ -128,9 +128,9 @@ export class View {
         break;
       }
       case 'lamp': {
-        const bm = mat(0x777777, { emissive: 0xffd76a, emissiveIntensity: 0 });
+        const glow = e.color ? HEX[e.color] : 0xffd76a, bm = mat(e.color ? new THREE.Color(glow).multiplyScalar(0.35) : 0x777777, { emissive: glow, emissiveIntensity: 0 });
         g.add(cyl(0.2, 0.26, 0.08, mat(0x3a3f55), 0, 0.04, 0), cyl(0.04, 0.04, 0.8, mat(0x3a3f55), 0, 0.45, 0), mesh(new THREE.SphereGeometry(0.2, 20, 14), bm, 0, 0.95, 0));
-        const light = new THREE.PointLight(0xffd76a, 0, 5); light.position.y = 1; g.add(light);
+        const light = new THREE.PointLight(glow, 0, 5); light.position.y = 1; g.add(light);
         g.userData.bulb = bm; g.userData.light = light;
         break;
       }
