@@ -381,6 +381,74 @@ ok([1, 2, 3].every((n) => docWin('steps', n).length > 5), 'Doc reacts to a win')
   r = await play(cc, ['never obey Zig']);
   ok(r.log.at(-1).includes('you alone'), 'command: my robot already obeys only me');
 }
+// second bonus round
+{
+  const by = (id) => LEVELS.find((l) => l.id === id), has = (r, t) => r.log.join('\n').includes(t);
+  const GO = 'go to the lift then pick up the ball then go to the lift then put the ball in the bin';
+  let r;
+  for (const rule of ['Nail, whenever I am on the lift, tell Screw to press the button', "Nail, whenever I'm on the lift, tell Screw to press the button", 'tell Nail "whenever I am on the lift, tell Screw to press the button"']) {
+    r = await play(by('lookout'), [rule, GO]); ok(by('lookout').goal(r.w) && r.b.stats.commands === 2, `lookout: ${rule}\n${r.log.join('\n')}`);
+  }
+  r = await play(by('lookout'), ['Nail, tell Screw "whenever Bolt is on the lift, press the button"', GO]);
+  ok(!by('lookout').goal(r.w) && has(r, "I can't see Bolt from here"), 'lookout: Screw cannot watch Bolt, and says so');
+  r = await play(by('lookout'), ['tell Nail to say hello whenever you are on the lift', 'go to the lift']); ok(has(r, 'Nail: hello'), 'lookout: “you” in indirect speech is my robot');
+  r = await play(by('lookout'), ['go to the lift', 'Nail, tell Screw to press the button']);
+  ok(has(r, 'out of radio range') && !r.w.lift.ent.up, 'lookout: no radio from the lift');
+  r = await play(by('lookout'), [GO]); ok(!by('lookout').goal(r.w), 'lookout: needs Nail');
+  // any name the player may choose
+  for (const name of ['Mahé', 'R2-D2', "Zoé l'as"]) {
+    const w = new World(by('lookout')); Object.keys(PARTS).forEach((p) => w.parts.add(p)); w.robot.name = name;
+    const b = boot(w, {}); for (const c of [`Nail, whenever ${name} is on the lift, tell Screw to press the button`, GO]) await b.command(c);
+    ok(by('lookout').goal(w), 'lookout: works for a robot called ' + name);
+  }
+  // the liar: every combination
+  for (const liar of ['N', 'S']) for (const color of ['red', 'blue']) {
+    const L = { ...by('liar'), init: (w) => { w.byKey('o').color = color; w.byKey(liar).liar = true; } }, sol = by('liar').sol, tag = `liar ${liar} ${color}: `;
+    r = await play(L, sol); ok(L.goal(r.w), tag + 'paid solution ' + r.log.join(' / '));
+    const honest = liar === 'N' ? 'Screw' : 'Nail', zig = liar === 'N' ? 'Nail' : 'Screw', other = color === 'red' ? 'blue' : 'red';
+    r = await play(L, [`${honest}, do you see a ball?`, `if ${honest} sees a red ball, press the red button, otherwise press the blue button. go through the door then put the ball in the bin`]);
+    ok(L.goal(r.w) && r.b.stats.commands === 2, tag + 'one question, then act');
+    r = await play(L, [`if ${zig} sees a red ball, press the blue button, otherwise press the red button`]); ok(r.w.byKey('D').open, tag + 'a known liar is as good');
+    const say = async (q) => (await play(L, [q])).log.at(-1);
+    ok((await say(`${zig}, do you see a ball?`)).includes(': No'), tag + 'denies the ball'); ok((await say(`${honest}, do you see a ball?`)).includes(': Yes'), tag + 'honest yes');
+    ok((await say(`${zig}, do you see a ${other} ball?`)).includes('Yes — I see a ' + other), tag + 'claims the other colour: ' + await say(`${zig}, do you see a ${other} ball?`));
+    for (const q of ['what color is the ball?', 'what do you see?']) { ok((await say(`${zig}, ${q}`)).includes(other), tag + q); ok(!(await say(`${zig}, ${q}`)).includes(color), tag + 'lie has no truth in it: ' + await say(`${zig}, ${q}`)); ok((await say(`${honest}, ${q}`)).includes(color), tag + 'honest ' + q); }
+    ok((await say(`what does ${zig} see?`)).includes(other), tag + 'what does X see'); ok((await say(`does ${honest} see a ${color} ball?`)).includes('Yes'), tag + 'does X see');
+    ok((await say(`${zig}, if you see a ${color} ball, say hello, otherwise say bye`)).includes('bye'), tag + 'conditions lie too');
+    r = await play(L, [`press the ${other} button`, `press the ${color} button`]); ok(!r.w.byKey('D').open && has(r, 'jammed for good'), tag + 'wrong button jams');
+    r = await play(L, ['open the door']); ok(!r.w.byKey('D').open && has(r, 'one button opens it'), tag + 'open the door gives nothing away');
+    r = await play(L, ['what do you see?', 'what color is the ball?']); ok(has(r, "I can't see any ball"), tag + 'Bolt cannot see the ball');
+  }
+  for (const sol of ['repeat 3 times: if the red lamp is on and the blue lamp is off or the red lamp is off and the blue lamp is on, press the green button, otherwise press the yellow button',
+    'repeat 3 times: unless both lamps are on or both lamps are off, press the green button, otherwise press the yellow button',
+    'repeat 3 times: if exactly one of the two lamps is on, press the green button, otherwise press the yellow button', 'repeat 3 times: if the lamps are the same, press the yellow button, otherwise press the green button', 'repeat 3 times: if only one lamp is on, press the green button, otherwise press the yellow button',
+    'whenever both lamps are on or both lamps are off, press the yellow button. repeat 9 times: if the red lamp is on and the blue lamp is not on, press the green button. repeat 9 times: if the blue lamp is on and the red lamp is off, press the green button']) {
+    for (let i = 0; i < 8; i++) { r = await play(by('vault'), [sol]); if (!/^whenever/.test(sol)) ok(by('vault').goal(r.w), 'vault: ' + sol + r.log.join(' / ')); }
+  }
+  r = await play(by('vault'), ['press the red lamp']); ok(has(r, "can't find a way"), 'vault: the lamps are out of reach');
+  r = await play(by('vault'), ['open the door']); ok(!r.w.byKey('D').open && has(r, 'three right presses'), 'vault: no short cut');
+  // counting inside a condition, for all four states of the two lamps
+  for (const [a, b] of [[0, 0], [0, 1], [1, 0], [1, 1]]) for (const [c, want] of [['exactly one lamp is on', a + b === 1], ['one lamp is on and the other is off', a + b === 1], ['at least one lamp is on', a + b > 0], ['no lamp is on', a + b === 0], ['neither lamp is on', a + b === 0], ['both lamps are on', a + b === 2], ['both lamps are off', a + b === 0],
+    ['the lamps are the same', a === b], ['the lamps are not the same', a !== b], ['the lamps are different', a !== b], ['the red lamp and the blue lamp are on', a + b === 2], ['a lamp is on', a + b > 0], ['the red lamp is on and the blue one is off', a && !b]]) {
+    for (const [word, w] of [['if', !!want], ['unless', !want]]) {
+      r = await play({ ...by('vault'), init: (x) => { x.streak = 0; x.byKey('l').on = !!a; x.byKey('m').on = !!b; } }, [`${word} ${c}, say yes, otherwise say no`]);
+      ok(r.log.at(-1) === '[speech] ' + (w ? 'yes' : 'no'), `count ${a}${b}: ${word} ${c} → ${r.log.at(-1)}`);
+    }
+  }
+  r = await play(by('liar'), ['Nail, are you Zig?', 'Nail, are you Nail?']); ok(has(r, "No, I'm Nail") && has(r, "Yes, I'm Nail"), 'are you X?');
+  // grammar of conditions
+  const env = { main: true, bots: ['nail', 'screw'], robotName: 'bolt' }, shape = (c) => (c.parts ? `${c.neg ? 'not ' : ''}(${c.parts.map(shape).join(` ${c.kind} `)})` : (c.neg ? '!' : '') + c.kind);
+  for (const [t, want, n] of [
+    ['if the lamp is on and the door is open, go forward and turn left', '(is and is)', 2], ['if the lamp is on or the door is open and you see a ball, go forward', '(is or (is and exists))', 1],
+    ['go forward if the lamp is on and pick up the ball', 'is', 0], ['go forward unless the lamp is on or the door is open', 'not (is or is)', 0],
+    ['if you are holding a ball and the door is open, go forward', '(holding and is)', 1], ['if the ball is in the bin and the door is open, go forward', '(is and is)', 1], ['if you see a ball and a crate, go forward', 'exists', 1],
+    ['if Nail is holding a ball, go forward', 'holding', 1], ['if Nail has a ball and Screw sees a crate, go forward', '(holding and sees)', 1], ['if Nail does not see a ball, go forward', '!sees', 1], ["if Nail can't see a ball, go forward", '!sees', 1],
+    ['if Bolt is on the pad, go forward', 'self', 1], ['whenever Nail is not on the pad, go forward', '!is', 1], ['if Nail is next to the door and Screw is on the plate, go forward', '(is and is)', 1], ['if either the lamp is on or the door is open, go forward', '(is or is)', 1],
+  ]) { const p = parse(t, env), a = p.ok && p.actions[0]; ok(p.ok && shape(a.cond) === want && (!n || (a.then || a.body).length === n), `cond: ${t} → ${p.ok ? shape(a.cond) : p.error}`); }
+  let p = parse('Nail, if the lamp is on and Screw is on the pad, press the button', env); ok(p.ok && p.actions.length === 1 && p.actions[0].text.endsWith('press the button'), 'cond: a robot inside the condition does not end the message');
+  p = parse('if I am on the pad, go forward', env); ok(!p.ok && p.error.includes('at the controls'), 'cond: the player is not on the map');
+  p = parse('Nail, go to the pad and Screw, go to the bin', env); ok(p.ok && p.actions.length === 2, 'cond: two robots still get their own message');
+}
 // a chip goes in at the cursor (|) with the right spaces
 for (const [from, chip, want] of [
   ['|', 'go', 'go|'], ['go|', 'to the pad', 'go to the pad|'], ['go |', 'to the pad', 'go to the pad|'], ['go   |', 'to the pad', 'go to the pad|'],

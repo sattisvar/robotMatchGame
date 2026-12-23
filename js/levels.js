@@ -370,4 +370,59 @@ export const LEVELS = [
       Z: { ...bot('Zig', 0xff3b3b, ['wheels', 'camera', 'speaker', 'radio'], 2), rogue: 'S' } },
     goal: (w) => w.byKey('n').contents.length === 1,
   },
+  // ---- second bonus round: what robots know, and what they tell each other
+  {
+    id: 'lookout', title: 'The Lookout', part: [], must: ['radio'], par: 2, bonus: 2, sight: true, radioRange: 4,
+    goalText: 'Bring the ball down into the bin',
+    hints: ['Nail, whenever Bolt is on the lift,', 'tell Screw to press the button', 'go to the lift', 'then pick up the ball', 'then go to the lift', 'then put the ball in the bin'],
+    sol: ['Nail, whenever Bolt is on the lift, tell Screw to press the button', 'go to the lift then pick up the ball then go to the lift then put the ball in the bin'],
+    map: ['.......=...#....', '.L.....=...#..u.', '.......=.N.#.S..', '..n....=...#....', '.....R.=...#....'], dir: 0,
+    upper: ['################', '#L....##########', '#.....##########', '#....o##########', '################'],
+    legend: { o: ball('red'), n: BIN, L: { type: 'lift', color: null }, u: { type: 'button', color: 'red', lift: 'toggle' },
+      N: bot('Nail', 0xf06595, [...BASE, 'sequencer', 'coref', 'logic', 'spatial', 'radio'], 3), S: bot('Screw', 0x4dabf7, [...BASE, 'arm', 'sequencer', 'coref', 'logic', 'spatial', 'radio'], 1) },
+    goal: (w) => w.byKey('n').contents.length === 1,
+  },
+  {
+    // one of the two witnesses is Zig in disguise; which one, and the ball's colour, change every time
+    id: 'liar', title: 'The Liar', part: [], must: ['radio', 'logic'], par: 2, bonus: 2, sight: true,
+    goalText: 'Bring the hidden ball to the bin',
+    hints: ['if Nail sees a ball', 'and Nail sees a red ball', 'or Screw sees', 'press the red button', 'otherwise press the blue button', 'then', 'go through the door', 'put the ball in the bin'],
+    sol: ['if Nail sees a ball and Nail sees a red ball or Screw sees a ball and Screw sees a red ball, press the red button, otherwise press the blue button', 'go through the door then put the ball in the bin'],
+    map: ['N.=...o', '..=....', 'S.=....', '####D##', 'r......', '...R..n', 'u......'], dir: 0,
+    legend: { o: ball('red'), n: BIN, r: { type: 'button', color: 'red' }, u: { type: 'button', color: 'blue' },
+      D: { type: 'door', color: null, open: false, secret: 'one button opens it, the other one jams it for good.' },
+      N: bot('Nail', 0xf06595, [...BASE, 'sequencer', 'coref', 'logic', 'spatial', 'quant', 'rank', 'radio'], 1), S: bot('Screw', 0x4dabf7, [...BASE, 'sequencer', 'coref', 'logic', 'spatial', 'quant', 'rank', 'radio'], 1) },
+    init: (w) => { w.byKey('o').color = Math.random() < 0.5 ? 'red' : 'blue'; w.byKey(Math.random() < 0.5 ? 'N' : 'S').liar = true; },
+    onPress: (w, b) => {
+      const d = w.byKey('D');
+      if (w.jammed) return { bad: true, text: 'Clunk. The door is jammed — restart the mission to try again.' };
+      if (d.open) return { text: '*click* — the door is already open.' };
+      if (b.color !== w.byKey('o').color) { w.jammed = true; return { bad: true, text: 'BZZZT! Wrong button — the door is jammed for good. Restart the mission to try again.' }; }
+      d.open = true;
+      return { text: '*click* — the right button! The door is open.' };
+    },
+    reveal: 'One of the two was Zig behind a mask, and Zig said the opposite of the truth every single time. A liar you can recognise is as good as an honest witness!',
+    goal: (w) => w.byKey('n').contents.length === 1,
+  },
+  {
+    // green when exactly one lamp is on, yellow when they agree; the lamps change after every press
+    id: 'vault', title: 'The Vault', part: [], must: ['logic'], par: 1, bonus: 2,
+    goalText: 'Three right presses in a row',
+    hints: ['repeat 3 times:', 'if the red lamp', 'the blue lamp', 'both lamps', 'is on', 'is off', 'are on', 'are off', 'and', 'or', 'press the green button', 'otherwise press the yellow button'],
+    sol: ['repeat 3 times: if both lamps are on or both lamps are off, press the yellow button, otherwise press the green button'],
+    map: ['......#..', '.g..y.D.o', '......#..', '..R...#..', '=========', '..l...m..'], dir: 0,
+    legend: { l: { type: 'lamp', color: 'red', on: false }, m: { type: 'lamp', color: 'blue', on: false }, g: { type: 'button', color: 'green' }, y: { type: 'button', color: 'yellow' }, o: ball('yellow', 'big'),
+      D: { type: 'door', color: null, open: false, secret: 'it wants three right presses in a row on the green and yellow buttons.' } },
+    init: (w) => { w.streak = 0; w.byKey('l').on = Math.random() < 0.5; w.byKey('m').on = Math.random() < 0.5; },
+    onPress: (w, b) => {
+      const l = w.byKey('l'), m = w.byKey('m'), d = w.byKey('D');
+      if (d.open) return { text: '*click* — the vault is already open.' };
+      const right = (b.color === 'green') === (!!l.on !== !!m.on);
+      w.streak = right ? w.streak + 1 : 0;
+      if (w.streak === 3) { d.open = true; return { text: '*clunk* — 3 of 3. The vault is open!' }; }
+      l.on = Math.random() < 0.5; m.on = Math.random() < 0.5;
+      return right ? { text: `*click* — right! ${w.streak} of 3. The lamps change…` } : { bad: true, text: 'WHEEP WHEEP! Wrong button — back to 0 of 3. The lamps change…' };
+    },
+    goal: (w) => w.byKey('D').open,
+  },
 ];

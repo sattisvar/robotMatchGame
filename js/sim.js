@@ -69,7 +69,13 @@ export class World {
   all() { return [this.robot, ...this.others]; }
   // a radio senses every robot within its range, walls or not
   hears(r, t) { return r !== t && r.parts.has('radio') && Math.max(Math.abs(t.x - r.x), Math.abs(t.y - r.y)) <= this.radioRange; }
-  bot(name) { return this.all().find((b) => b.name.toLowerCase() === String(name).toLowerCase()); }
+  // the word robots use for a robot: names like “Mahé” or “R2-D2” are not plain words
+  key(b) { return b.name.normalize('NFD').toLowerCase().replace(/[^a-z]/g, '') || 'bolt'; }
+  plain(text) {
+    for (const b of this.all()) if (!/^[a-z]+$/i.test(b.name)) text = text.normalize('NFC').replace(new RegExp(`(?<![\\p{L}\\p{N}])${b.name.normalize('NFC').replace(/'/g, "['’]")}(?![\\p{L}\\p{N}])`, 'giu'), this.key(b));
+    return text;
+  }
+  bot(name) { const n = String(name).toLowerCase(); return this.all().find((b) => b.name.toLowerCase() === n) || this.all().find((b) => this.key(b) === n); }
   occupied(x, y) { return this.all().some((b) => b.x === x && b.y === y) || this.at(x, y).some((e) => this.solid(e)); }
   // doors that depend on switches or pressure plates follow them; a door never closes on someone
   // line of sight: walls and closed doors hide what is behind them, windows don't
@@ -82,6 +88,12 @@ export class World {
       if (this.opaque(x, y)) return false;
     }
     return true;
+  }
+  // can r see robot t? The lift shaft is open: whoever sees its foot also sees its top
+  spots(r, t) {
+    if (!r.parts.has('camera')) return false;
+    const L = this.lift;
+    return !this.def.sight || this.sees(r, t.x, t.y) || (!!L && t.x === L.u.x && t.y === L.u.y && this.sees(r, L.g.x, L.g.y));
   }
   // on missions with limited sight, each robot only knows what its camera has shown it so far
   look() {
@@ -158,9 +170,14 @@ export class World {
 }
 
 export class RobotError extends Error {}
+// how a liar bends an answer: colours and directions are swapped
+const LIE = { red: 'blue', blue: 'red', green: 'yellow', yellow: 'green', north: 'south', south: 'north', east: 'west', west: 'east' };
+const fib = (t) => t.replace(/\b(red|blue|green|yellow|north|south|east|west)\b/g, (w) => LIE[w]);
 const FORBIDDEN = { forbidden: true };
 const SIGHT = new Set(['pick', 'put', 'goto', 'find', 'face', 'paint', 'press', 'name']);
 class Quiet extends Error { constructor(status) { super('quiet'); this.status = status; } }
+// something I have no way of knowing right now
+class Unknown extends RobotError {}
 class Clarify extends Error { constructor(np, cands) { super('clarify'); this.np = np; this.cands = cands; } }
 
 export class Brain {
@@ -225,7 +242,7 @@ export class Brain {
   out(text, kind = 'info') { this.hooks.say?.(text, kind); }
   trace(text) { this.hooks.trace?.(text); }
   async tick(ms = 220) { this.w.update(); if (this.hooks.tick) await this.hooks.tick(ms / (this.w.robot.brain?.speed || this.speed)); await this.w.react(this.r); this.w.update(); if (this.preempted) { const by = this.preempted; this.preempted = null; throw new RobotError(`${by.name} gave me a new order, so I stopped what I was doing.`); } }
-  speak(text) { this.need('speaker', 'I worked out an answer'); this.spend(COST.speak, 'speaking'); this.out(text, 'speech'); }
+  speak(text) { if (this.r.liar) text = fib(text); this.need('speaker', 'I worked out an answer'); this.spend(COST.speak, 'speaking'); this.out(text, 'speech'); }
   // pay for an action; refuses if the robot can't afford it, shuts down at zero
   spend(n, what) {
     const r = this.r;
@@ -241,7 +258,7 @@ export class Brain {
     let fired = 0;
     for (const rule of [...this.ctx.rules]) {
       // a rule fires when its condition becomes true, then waits until it has been false again
-      if (!this.evalCond(rule.cond)) { rule.armed = true; continue; }
+      if (!this.holds(rule.cond)) { rule.armed = true; continue; }
       if (rule.armed === false) continue;
       rule.armed = false; fired++;
       if (rule.once) this.ctx.rules = this.ctx.rules.filter((x) => x !== rule);
@@ -249,7 +266,7 @@ export class Brain {
       this.trace(`${rule.once ? 'The moment came' : 'Standing rule fired'}: “${rule.cond.text}” → ${rule.text}`);
       if (!this.main || rule.once) this.out(`(${rule.once ? 'Now' : 'Rule'}: ${rule.cond.text} → ${rule.text})`);
       try { await this.runList(rule.body); } finally { this.inReflex = false; }
-      if (!rule.once && !this.evalCond(rule.cond)) rule.armed = true;
+      if (!rule.once && !this.holds(rule.cond)) rule.armed = true;
     }
     return fired;
   }
@@ -335,6 +352,7 @@ export class Brain {
     const dx = e.x - ref.x, dy = e.y - ref.y, cheb = Math.max(Math.abs(dx), Math.abs(dy));
     switch (prep) {
       case 'in': return e.inBin === ref.id;
+      case 'at': return (dx === 0 && dy === 0) || (this.w.solid(ref) && Math.abs(dx) + Math.abs(dy) === 1);
       case 'on': return !e.inBin && !ref.inBin && dx === 0 && dy === 0;
       case 'next_to': return !e.inBin && cheb <= 1;
       case 'near': return !e.inBin && cheb <= 2;
@@ -539,10 +557,12 @@ export class Brain {
     this.veto('press', b);
     await this.approachCell(b.x, b.y, false);
     this.alive(); this.spend(COST.press, 'pressing');
+    const special = this.w.def.onPress?.(this.w, b);
+    if (special) { this.hooks.event?.(special.bad ? 'error' : 'door'); this.out(special.text, special.bad ? 'error' : 'info'); await this.tick(500); return; }
     if (b.lift) {
-      const up = b.lift === 'up', riders = this.w.moveLift(up);
-      if (riders) { this.hooks.event?.('lift'); this.out(`*click* — the lift goes ${b.lift}${riders.length ? ', carrying ' + riders.map((x) => (x === this.r ? 'me' : x.name)).join(' and ') : ', empty'}.`); await this.tick(700); }
-      else { this.out(`*click* — the lift is already ${b.lift}.`); await this.tick(300); }
+      const up = b.lift === 'toggle' ? !this.w.lift.ent.up : b.lift === 'up', way = up ? 'up' : 'down', riders = this.w.moveLift(up);
+      if (riders) { this.hooks.event?.('lift'); this.out(`*click* — the lift goes ${way}${riders.length ? ', carrying ' + riders.map((x) => (x === this.r ? 'me' : x.name)).join(' and ') : ', empty'}.`); await this.tick(700); }
+      else { this.out(`*click* — the lift is already ${way}.`); await this.tick(300); }
       return;
     }
     const door = this.w.ent(b.link);
@@ -566,6 +586,7 @@ export class Brain {
   async setDoor(d, open) {
     this.veto('switch', d);
     if (!!d.open === open) return this.out(`${this.desc(d)} is already ${open ? 'open' : 'closed'}.`);
+    if (d.secret) throw new RobotError(`I don't know how to ${open ? 'open' : 'close'} ${this.desc(d)}: ${d.secret}`);
     let b = this.w.ents.find((e) => e.type === 'button' && e.link === d.id);
     if (!b && d.needs) {
       const sw = d.needs.map((k) => this.w.byKey(k));
@@ -769,6 +790,7 @@ export class Brain {
         c.rules.push({ ...a, armed: true });
         this.out(a.once ? `Noted for later: as soon as ${a.cond.text}, I will ${a.text} — once.` : `Standing rule saved: whenever ${a.cond.text}, I will ${a.text}. (Say “forget rules” to clear.)`);
         this.hooks.event?.('happy');
+        try { this.evalCond(a.cond); } catch (e) { if (!(e instanceof Unknown)) { c.rules.pop(); throw e; } this.out(`Careful: ${e.message} My rule waits until I can.`); }
         await this.reflexes();
         break;
       case 'forbid':
@@ -825,7 +847,7 @@ export class Brain {
         break;
       case 'access': {
         if (this.main) { this.out('I already take orders from you alone — no robot can command me.'); break; }
-        const acl = c.acl, who = a.who.map((n) => (n === 'me' ? (this.speaker || w.robot).name.toLowerCase() : n));
+        const acl = c.acl, who = a.who.map((n) => (n === 'me' ? w.key(this.speaker || w.robot) : n));
         if (who.includes('everyone')) { acl.only = a.mode === 'never' ? new Set() : null; acl.never.clear(); }
         else if (a.mode === 'only') { acl.only = new Set(who); acl.never.clear(); }
         else for (const n of who) { if (a.mode === 'never') { acl.never.add(n); acl.only?.delete(n); } else { acl.never.delete(n); acl.only?.add(n); } }
@@ -853,8 +875,32 @@ export class Brain {
       default: throw new RobotError(`I parsed “${a.act}” but have no skill for it yet.`);
     }
   }
-  evalCond(cd) {
+  // may I judge where another robot is or what it holds? Only if I can see it
+  watch(name) {
+    const b = this.w.bot(name);
+    if (!b) throw new RobotError(`I don't know a robot called “${name}”.`);
+    this.need('camera', `I can't see what ${b.name} is doing`);
+    if (b !== this.r && !this.w.spots(this.r, b)) throw new Unknown(`I can't see ${b.name} from here, so I can't tell.`);
+    return b;
+  }
+  // a rule waits quietly while its condition can't be judged
+  holds(cd) { try { return this.evalCond(cd); } catch (e) { if (e instanceof Unknown) return false; throw e; } }
+  // a liar turns every answer around
+  evalCond(cd) { const v = this.judge(cd); return this.r.liar ? !v : v; }
+  judge(cd) {
     let v;
+    if (cd.kind === 'and' || cd.kind === 'or') {
+      v = cd.kind === 'and' ? cd.parts.every((p) => this.judge(p)) : cd.parts.some((p) => this.judge(p));
+      return cd.neg ? !v : v;
+    }
+    if (cd.kind === 'sees') {
+      const b = this.w.bot(cd.who);
+      if (!b) throw new RobotError(`I don't know a robot called “${cd.who}”.`);
+      if (!this.w.hears(this.r, b)) throw new Unknown(`${b.name} is out of radio range, so I can't ask what it sees.`);
+      v = b.brain.evalCond({ kind: 'exists', np: cd.np, now: true });
+      this.trace(`Radio: I ask ${b.name} “do you see ${cd.np.text}?” → ${v ? 'yes' : 'no'}`);
+      return cd.neg ? !v : v;
+    }
     if (cd.kind === 'energy') {
       const e = this.r.energy ?? MAX_ENERGY;
       v = { '<': e < cd.n, '>': e > cd.n, '<=': e <= cd.n, '>=': e >= cd.n }[cd.op];
@@ -885,11 +931,30 @@ export class Brain {
       this.ctx.lastEnts = [A[0]];
       return cd.neg ? !v : v;
     }
-    const ents = this.resolve(cd.np, { any: true, allowEmpty: true, contained: true });
-    if (cd.kind === 'holding') { const h = ents.find((e) => e.held && e.holder === this.r); v = !!h; if (h) this.ctx.lastEnts = [h]; }
+    // where a robot is can only be told by looking
+    for (const n of cd.np.and || [cd.np]) if (n.bot && cd.kind !== 'exists') this.watch(n.bot);
+    const holder = cd.kind === 'holding' && cd.who ? this.watch(cd.who) : this.r;
+    let ents = this.resolve(cd.np, { any: true, allowEmpty: true, contained: true });
+    if (cd.now && this.w.def.sight) ents = ents.filter((e) => e.type === 'robot' || e.holder === this.r || this.w.sees(this.r, e.x, e.y));
+    ents = ents.filter((e) => e.type !== 'robot' || cd.kind !== 'exists' || this.w.spots(this.r, e));
+    if (cd.kind === 'same') {
+      const sig = (e) => (e.type === 'lamp' ? !!e.on : e.type === 'door' ? !!e.open : e.color);
+      v = ents.length > 0 && ents.every((e) => sig(e) === sig(ents[0]));
+      return cd.neg ? !v : v;
+    }
+    if (cd.some) {
+      const refs = cd.rel ? this.resolve(cd.rel.np, { any: true, allowEmpty: true, contained: true }) : null;
+      const hit = ents.filter((e) => (cd.adj ? this.adjMatch(e, cd.adj) : refs.some((r) => this.related(cd.rel.prep, e, r))) !== !!cd.neg), k = hit.length, n = cd.some.n;
+      this.trace(`Counting: ${k} of ${ents.length}`);
+      this.ctx.lastEnts = hit; // so “the other one” is one that did not count
+      return !!cd.unless !== { '=': k === n, '<': k < n, '>': k > n, '<=': k <= n, '>=': k >= n }[cd.some.op];
+    }
+    // "both lamps are on" means every one of them, "a lamp is on" at least one
+    const every = !!cd.np.and || ((cd.np.quant === 'all' || cd.np.quant === 'both' || cd.np.plural) && cd.np.quant !== 'any'), test = (f) => ents.length > 0 && (every ? ents.every(f) : ents.some(f));
+    if (cd.kind === 'holding') { const h = ents.find((e) => e.held && e.holder === holder); v = !!h; if (h) this.ctx.lastEnts = [h]; }
     else if (cd.kind === 'exists') { v = ents.length > 0; if (v) this.ctx.lastEnts = ents; }
-    else if (cd.adj) { v = ents.some((e) => this.adjMatch(e, cd.adj)); if (ents.length) this.ctx.lastEnts = ents; }
-    else { const refs = this.resolve(cd.rel.np, { any: true, allowEmpty: true, contained: true }); v = ents.some((e) => refs.some((r) => this.related(cd.rel.prep, e, r))); }
+    else if (cd.adj) { v = test((e) => this.adjMatch(e, cd.adj)); if (ents.length) this.ctx.lastEnts = ents; }
+    else { const refs = this.resolve(cd.rel.np, { any: true, allowEmpty: true, contained: true }); v = test((e) => refs.some((r) => this.related(cd.rel.prep, e, r))); }
     return cd.neg ? !v : v;
   }
   async query(a) {
@@ -904,18 +969,20 @@ export class Brain {
         this.ctx.lastEnts = ents;
         return this.speak(ents.map((e) => `${this.desc(e).replace(/^t/, 'T')} is ${this.whereText(e)}${w.def.sight && !e.held && !w.sees(r, e.x, e.y) ? ' — I can’t see it from here, but I remember' : ''}.`).join(' '));
       }
-      case 'count': { const n = all(a.np).length; return this.speak(n ? `I count ${n}.` : 'None at all.'); }
+      case 'count': { const n = r.liar ? all(a.np).length + 1 : all(a.np).length; return this.speak(n ? `I count ${n}.` : 'None at all.'); }
       case 'color': {
         const ents = all(a.np);
         if (!ents.length) return this.speak(`I can't see any ${noun(a.np)}.`);
         this.ctx.lastEnts = ents;
         return this.speak(ents.length === 1 ? `It is ${ents[0].color || 'plain metal'}.` : `I see ${ents.length}: ${ents.map((e) => e.color || 'plain').join(', ')}.`);
       }
-      case 'exists': { const ents = all(a.np); if (ents.length) this.ctx.lastEnts = ents; return this.speak(ents.length ? `Yes — I see ${this.listing(ents)}.` : `No, I don't see any ${noun(a.np)}.`); }
+      case 'exists': if (r.liar) return this.speak(this.evalCond({ kind: 'exists', np: a.np }) ? `Yes — I see ${a.np.text.replace(/^(any|some) /, 'a ')}.`.replace(/red|blue/g, (c) => LIE[c]) : `No, I don't see any ${noun(a.np)}.`.replace(/red|blue/g, (c) => LIE[c]));
+      { const ents = all(a.np); if (ents.length) this.ctx.lastEnts = ents; return this.speak(ents.length ? `Yes — I see ${this.listing(ents)}.` : `No, I don't see any ${noun(a.np)}.`); }
       case 'var': return this.speak(this.ctx.vars[a.name] ? `“${a.name}” is ${this.ctx.vars[a.name]} right now.` : `“${a.name}” doesn't hold a colour yet.`);
       case 'abs': return this.speak("I can't measure weight or size — I have no scale and no ruler. But I can compare two things: ask “is the red crate heavier than the blue one?” or for “the heaviest crate”.");
       case 'cond': {
         const cd = a.cond, v = this.evalCond(cd);
+        if (r.liar || !(cd.kind === 'count' || cd.kind === 'cmp')) return this.speak(v ? 'Yes.' : 'No.');
         if (cd.kind === 'count') return this.speak(`${v ? 'Yes' : 'No'} — I count ${cd.seen[0]} and ${cd.seen[1]}.`);
         if (!cd.pair[0] || !cd.pair[1]) return this.speak(`I can't compare: I need to have seen both, and I don't know any ${(cd.pair[0] ? cd.b : cd.a).text.replace(/^(the|a|an) /, '')}.` + (this.w.def.sight ? ' Walls and closed doors hide things from my camera.' : ''));
         // answer in the player's own words: two look-alike crates would both be “the yellow crate”
@@ -937,6 +1004,7 @@ export class Brain {
       case 'see': this.need('camera', "I can't see a thing"); return this.speak(`I see ${this.listing(w.ents.filter((e) => !e.inBin && (!w.def.sight || w.sees(r, e.x, e.y)))) || 'nothing'}${((bots) => (bots.length ? ' — and ' + bots.map((b) => b.name).join(' and ') : ''))(w.all().filter((b) => b !== r && (!w.def.sight || w.sees(r, b.x, b.y))))}.${((bots) => (bots.length ? ` I can't see ${bots.map((b) => b.name).join(' or ')}, but my radio picks ${bots.length > 1 ? 'them' : 'it'} up.` : ''))(w.all().filter((b) => b !== r && w.def.sight && !w.sees(r, b.x, b.y) && w.hears(r, b)))}`);
       case 'hear': { this.need('radio', "I can't sense other robots"); const bots = w.others.filter((b) => w.hears(r, b)), far = w.others.filter((b) => !w.hears(r, b)); return this.speak(bots.length ? `My radio picks up ${bots.map((b) => `${b.name} (${Math.max(Math.abs(b.x - r.x), Math.abs(b.y - r.y))} tiles away)`).join(' and ')}.${far.length ? ' Others may be out of range.' : ''}` : 'My radio is silent — no robot in range.'); }
       case 'holding': return this.speak(r.holding ? `I'm holding ${this.desc(r.holding)}.` : 'My gripper is empty.');
+      case 'areyou': return this.speak(`${a.name.toLowerCase() === this.name.toLowerCase() ? 'Yes' : 'No'}, I'm ${this.name}.`);
       case 'obey': return this.speak(this.main ? 'I obey you, and nobody else.' : this.aclText() + '.');
       case 'who': return this.speak(`I'm ${this.name}, a robot built from ${r.parts.size} part${r.parts.size === 1 ? '' : 's'}. I understand language with hand-made rules — no neural network inside!`);
       case 'energy': return this.speak(r.energy == null ? "I'm plugged into the wall here — unlimited energy." : `I have ${r.energy - COST.speak} of ${MAX_ENERGY} kWh left${r.energy - COST.speak < 30 ? ' — I should charge soon!' : '.'}`);
@@ -991,7 +1059,7 @@ export class Brain {
   // access rules: whose radio orders do I follow?
   // only the one speaking to me counts. The player never does that directly — the main robot always speaks for them —
   // so a robot that obeys only the player obeys nobody
-  obeys(from) { const a = this.ctx.acl, n = from.name.toLowerCase(); return a.only ? a.only.has(n) : !a.never.has(n); }
+  obeys(from) { const a = this.ctx.acl, n = this.w.key(from); return a.only ? a.only.has(n) : !a.never.has(n); }
   aclText() { const a = this.ctx.acl, names = (set) => [...set].map((n) => (n === 'player' ? 'the player' : this.w.bot(n)?.name || n)).join(' and '); return a.only ? `I only obey ${names(a.only)}` : a.never.size ? `I obey everyone except ${names(a.never)}` : 'I obey everyone'; }
   // a saboteur: whenever its target grabs something, it orders it to let go — first directly, then through whoever still listens
   async sabotage() {
@@ -1032,14 +1100,15 @@ export class Brain {
   }
   async listen(text) {
     this.w.update();
+    text = this.w.plain(text);
     // fault: only the first four words get through
     if (this.r.fault === 'short') {
       const words = text.trim().split(/\s+/);
       if (words.length > 4) { text = words.slice(0, 4).join(' '); this.out(`“${text}…” — bzzt. That's all I caught.`); }
     }
     if (this.dead) { this.out('…', 'error'); return 'dead'; }
-    const c = this.ctx, env = { main: this.main, macros: this.has('memory') ? c.macros : {}, names: this.has('memory') ? c.names : {}, vars: Object.keys(c.vars), robotName: /^[a-z]+$/i.test(this.name) ? this.name.toLowerCase() : null,
-      bots: this.w.all().filter((b) => b !== this.r && /^[a-z]+$/i.test(b.name)).map((b) => b.name.toLowerCase()) };
+    const c = this.ctx, env = { main: this.main, macros: this.has('memory') ? c.macros : {}, names: this.has('memory') ? c.names : {}, vars: Object.keys(c.vars), robotName: this.w.key(this.r),
+      bots: this.w.all().filter((b) => b !== this.r).map((b) => this.w.key(b)) };
     // a helper robot asked “which one?” — the answer goes to it
     if (c.relay) { const t = c.relay; c.relay = null; if (t.brain.ctx.pending) return t.brain.command(text, this.r); }
     if (c.pending) {
