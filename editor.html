@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RobotMatch — Level editor</title>
+<meta name="description" content="Build your own RobotMatch level: paint a room, place balls, doors and helper robots, set the goal, test it and share it with a link.">
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="editor.css">
+</head>
+<body class="ed">
+<header>
+  <a class="logo" href="index.html" title="Back to the game">🤖 <b>RobotMatch</b><span>level editor</span></a>
+  <input id="title" maxlength="40" aria-label="Level title" spellcheck="false">
+  <div class="tools">
+    <button id="undo" title="Undo" aria-label="Undo">↶</button><button id="redo" title="Redo" aria-label="Redo">↷</button>
+    <button id="mine">📁 My levels</button><button id="share">🔗 Share</button><button id="test" class="go">▶ Test</button>
+  </div>
+</header>
+<main>
+  <nav id="palette" aria-label="Tools"></nav>
+  <section id="room">
+    <div class="tabs2"><button id="t2d" aria-pressed="true">Plan</button><button id="t3d" aria-pressed="false">3D view</button><span id="tip"></span></div>
+    <div id="plan"><div id="grid"></div></div>
+    <canvas id="view3d" hidden></canvas>
+    <div id="check" aria-live="polite"></div>
+  </section>
+  <aside id="side"></aside>
+</main>
+<div id="pop" hidden><div class="card" role="dialog" aria-modal="true" aria-labelledby="poptitle"></div></div>
+<script type="module" src="js/editor.js"></script>
+</body>
+</html>

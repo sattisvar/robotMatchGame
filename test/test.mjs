@@ -3,6 +3,7 @@ import { parse } from '../js/nlp.js';
 import { World, boot, PARTS } from '../js/sim.js';
 import { LEVELS } from '../js/levels.js';
 import { fragments, clauses, phrases, insertPhrase } from '../js/hints.js';
+import { clean, compile, encode, decode, problems, solved, blank, goalLine, nameProblem, GOALS } from '../js/custom.js';
 import { STORY, CHAPTERS, docWin } from '../js/story.js';
 
 let fails = 0;
@@ -448,6 +449,49 @@ ok([1, 2, 3].every((n) => docWin('steps', n).length > 5), 'Doc reacts to a win')
   let p = parse('Nail, if the lamp is on and Screw is on the pad, press the button', env); ok(p.ok && p.actions.length === 1 && p.actions[0].text.endsWith('press the button'), 'cond: a robot inside the condition does not end the message');
   p = parse('if I am on the pad, go forward', env); ok(!p.ok && p.error.includes('at the controls'), 'cond: the player is not on the map');
   p = parse('Nail, go to the pad and Screw, go to the bin', env); ok(p.ok && p.actions.length === 2, 'cond: two robots still get their own message');
+}
+// player-made levels
+{
+  const T = (t, i, x, y, o = {}) => ({ t, i, x, y, ...o }), L = (o) => clean({ ...blank(), ...o });
+  const run = async (l, ...cmds) => { const def = compile(l), w = new World(def), log = []; l.parts.forEach((p) => w.parts.add(p)); const b = boot(w, { say: (t) => log.push(t) }); for (const c of cmds) await b.command(c); return { won: def.goal(w), w, log: log.join(' / ') }; };
+  const room = { map: ['....#...', '....#...', '....#...', '........', '....#...', '....#...'], things: [T('ball', 1, 2, 1, { c: 'red' }), T('bin', 2, 6, 1), T('button', 3, 1, 2, { c: 'blue', d: 4 }), T('door', 4, 4, 3)], goals: [{ k: 'in', t: 'ball', c: null, to: null }] };
+  const GO = 'open the door and put the ball in the bin', l = L({ ...room, title: 'Zoé’s <b>room</b>', sol: [GO] });
+  ok((await run(l, GO)).won && !(await run(l, 'put the ball in the bin')).won, 'custom: the door really matters');
+  ok(await solved(l) && !(await solved({ ...l, sol: ['go north'] })) && !problems(l).length, 'custom: solution check');
+  const code = await encode(l);
+  ok(/^1[\w-]+$/.test(code) && code.length < 900, 'custom: short, link-safe code: ' + code.length);
+  for (const form of [code, 'https://x.y/robotMatchGame/index.html#level=' + code, JSON.stringify(l)]) ok(JSON.stringify(await decode(form)) === JSON.stringify(l), 'custom: round trip');
+  // every kind of goal: false first, true after
+  const pad = T('pad', 9, 3, 5, { c: 'green' }), lamp = T('lamp', 8, 0, 0);
+  for (const [g, cmd, things = []] of [[{ k: 'on', t: 'ball', c: 'red', to: 'green' }, 'put the ball on the green pad', [pad]], [{ k: 'stand', who: '', to: 'green' }, 'go to the pad', [pad]], [{ k: 'paint', t: 'ball', c: 'blue' }, 'paint the ball blue'], [{ k: 'door', yes: true }, 'open the door'], [{ k: 'lamp', yes: true }, 'turn on the lamp', [lamp]]]) {
+    const x = L({ ...room, things: [...room.things, ...things], goals: [g] }); ok(!(await run(x)).won && (await run(x, cmd)).won, `custom goal ${g.k}: ${goalLine(x, x.goals[0])}`);
+  }
+  let x = L({ ...room, things: [...room.things, T('ball', 7, 3, 1, { c: 'blue' })], goals: [{ k: 'in', t: 'ball', c: 'red' }, { k: 'out', t: 'ball', c: 'blue' }] });
+  ok((await run(x, 'open the door', 'put the red ball in the bin')).won && !(await run(x, 'open the door', 'put all the balls in the bin')).won, 'custom: goals add up');
+  ok(!(await run(x, 'paint the red ball blue')).won, 'custom: repainting is no way around a goal');
+  // doors: plates hold, several switches
+  const two = (m, a, b) => L({ ...room, things: [T('door', 4, 4, 3, { m }), T(a, 5, 1, 1, { c: 'red', d: 4 }), T(b, 6, 2, 5, { c: 'blue', d: 4 })], goals: [{ k: 'door', yes: true }] });
+  ok((await run(two('any', 'plate', 'plate'), 'go to the red plate')).won && !(await run(two('all', 'plate', 'plate'), 'go to the red plate')).won, 'custom: plates, any or all');
+  ok(!(await run(two('all', 'button', 'button'), 'press the red button')).won && (await run(two('all', 'button', 'button'), 'press the red button then press the blue button')).won, 'custom: two buttons, all');
+  ok((await run(two('any', 'button', 'button'), 'press the blue button')).won, 'custom: two buttons, any'); ok((await run(two('any', 'plate', 'button'), 'press the blue button')).won, 'custom: plate or button');
+  // helpers
+  const Zed = { name: 'Zed', dir: 2, parts: ['wheels', 'camera', 'arm', 'speaker', 'radio'] };
+  x = L({ ...room, things: [...room.things.slice(2), T('robot', 5, 6, 5, Zed), pad], goals: [{ k: 'stand', who: 'Zed', to: 'green' }] });
+  ok((await run(x, 'open the door', 'Zed, go to the pad')).won, 'custom: a helper reaches its pad'); ok(!(await run(x, 'go to the pad')).won, 'custom: … and only that helper counts');
+  x = L({ ...room, things: [...room.things, T('robot', 5, 6, 5, { ...Zed, fault: 'liar' })] }); ok((await run(x, 'Zed, do you see a ball?')).log.includes('No'), 'custom: a liar lies');
+  // hints about mistakes
+  const says = (o, t) => ok(problems(L(o)).some((p) => p.m.includes(t)), `custom problem: ${t} — ${problems(L(o)).map((p) => p.m)}`);
+  says({}, 'No goal yet'); says({ goals: [{ k: 'in', t: 'crate' }] }, 'there is no crate'); says({ ...room, goals: [{ k: 'door', yes: false }] }, 'already reached'); says({ things: [T('door', 1, 3, 3)] }, 'nothing can open it'); says({ things: [T('button', 1, 3, 3, { c: 'red' })] }, 'doesn’t open any door');
+  for (const n of ['x', 'R2D2', 'ball', 'red', 'Everyone', 'bolt', '<b>']) ok(nameProblem(n), 'custom: bad helper name ' + n);
+  ok(!nameProblem('Nail') && nameProblem('nail', ['Nail']), 'custom: good and doubled names');
+  // whatever comes in a link: refused with a message, or cleaned
+  const bad = async (v, why) => { try { await decode(typeof v === 'string' ? v : JSON.stringify(v)); ok(false, 'custom: accepted ' + why); } catch (e) { ok(e.constructor.name === 'LevelError' && e.message.length > 10, `custom: ${why} → ${e}`); } };
+  await bad('hello', 'text'); await bad('', 'nothing'); await bad('{"v":1', 'half a file'); await bad(code.slice(0, 60), 'cut link'); await bad({}, 'empty'); await bad([], 'list'); await bad({ ...l, v: 2 }, 'newer'); await bad({ ...l, map: ['..'] }, 'tiny'); await bad({ ...l, map: Array(14).fill('.'.repeat(400)) }, 'wide'); await bad({ ...l, map: ['...', '..', '...'] }, 'ragged');
+  await bad({ ...l, start: { x: 99, y: 0 } }, 'outside'); await bad({ ...l, things: [T('ball', 1, 1, 1), T('ball', 2, 1, 1)] }, 'stacked'); await bad({ ...l, things: [T('constructor', 1, 1, 1)] }, 'unknown thing'); await bad({ ...l, things: [T('robot', 1, 1, 1, { name: '<img src=x>' })] }, 'script name'); await bad({ ...l, things: Array(500).fill(T('ball', 1, 1, 1)) }, 'crowd');
+  const bomb = Buffer.from(await new Response(new Blob([' '.repeat(5e6) + '{}']).stream().pipeThrough(new CompressionStream('deflate-raw'))).arrayBuffer()).toString('base64url'); await bad('1' + bomb, 'zip bomb');
+  const odd = await decode(JSON.stringify({ ...l, extra: 1, title: 'a\u202eb\n' + 'c'.repeat(99), energy: 1e9, radio: -4, par: 'x', parts: ['wheels', '__proto__'], goals: [{ k: 'constructor' }, { k: 'in', t: 'robot', c: '"><script>' }], sol: [5, 'go'] }));
+  ok(!('extra' in odd) && odd.title.length === 40 && !odd.title.includes('\u202e') && odd.energy === 0 && odd.par === 1 && odd.parts.join() === 'wheels' && odd.goals.length === 1 && odd.goals[0].t === 'ball' && odd.goals[0].c === null && odd.sol.join() === 'go', 'custom: cleaned ' + JSON.stringify(odd));
+  ok(Object.keys(GOALS).every((k) => goalLine(l, clean({ ...l, goals: [{ k }] }).goals[0])), 'custom: every goal has a sentence');
 }
 // a chip goes in at the cursor (|) with the right spaces
 for (const [from, chip, want] of [

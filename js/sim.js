@@ -566,12 +566,12 @@ export class Brain {
       return;
     }
     const door = this.w.ent(b.link);
-    const multi = this.w.ents.find((d) => d.type === 'door' && d.needs && d.needs.includes(b.key));
+    const multi = this.w.ents.find((d) => d.type === 'door' && (d.needs || d.any || []).includes(b.key));
     if (multi) {
       b.on = !b.on; this.w.update();
       this.hooks.event?.('door', multi);
-      const left = multi.needs.filter((k) => { const sw = this.w.byKey(k); return sw.type === 'plate' ? !sw.pressed : !sw.on; }).length;
-      this.out(`*click* — ${this.desc(b)} is now ${b.on ? 'ON' : 'OFF'}. ${multi.open ? 'The door is open!' : `The door still needs ${left} more.`}`);
+      const left = multi.any ? 0 : multi.needs.filter((k) => { const sw = this.w.byKey(k); return sw.type === 'plate' ? !sw.pressed : !sw.on; }).length;
+      this.out(`*click* — ${this.desc(b)} is now ${b.on ? 'ON' : 'OFF'}. ${multi.open ? 'The door is open!' : multi.any ? 'The door is closed.' : `The door still needs ${left} more.`}`);
     } else if (door) {
       if (door.open && this.w.occupied(door.x, door.y)) throw new RobotError('Something is standing in the doorway — the door refuses to close.');
       const twin = this.w.ents.find((d) => d.type === 'door' && d.not === door.key);
@@ -588,10 +588,10 @@ export class Brain {
     if (!!d.open === open) return this.out(`${this.desc(d)} is already ${open ? 'open' : 'closed'}.`);
     if (d.secret) throw new RobotError(`I don't know how to ${open ? 'open' : 'close'} ${this.desc(d)}: ${d.secret}`);
     let b = this.w.ents.find((e) => e.type === 'button' && e.link === d.id);
-    if (!b && d.needs) {
-      const sw = d.needs.map((k) => this.w.byKey(k));
-      if (sw.some((x) => x.type === 'plate')) throw new RobotError(`${this.desc(d)} is held by pressure plates — something must stand on them.`);
-      b = sw.find((x) => !!x.on !== open && this.route((cx, cy) => Math.abs(cx - x.x) + Math.abs(cy - x.y) === 1));
+    if (!b && (d.needs || d.any)) {
+      const sw = (d.needs || d.any).map((k) => this.w.byKey(k));
+      if (sw[d.any ? 'every' : 'some']((x) => x.type === 'plate')) throw new RobotError(`${this.desc(d)} is held by pressure plates — something must stand on them.`);
+      b = sw.find((x) => x.type === 'button' && !!x.on !== open && this.route((cx, cy) => Math.abs(cx - x.x) + Math.abs(cy - x.y) === 1));
       if (!b) throw new RobotError(`I can't reach a switch for ${this.desc(d)}.`);
     }
     if (!b) throw new RobotError(`I can't find a button that controls ${this.desc(d)}.`);
