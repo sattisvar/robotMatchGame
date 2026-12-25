@@ -217,6 +217,9 @@ function lemma(w) {
   return null;
 }
 
+// is this word already part of the robots' vocabulary?
+export const isWord = (w) => !!lemma(w);
+
 // Damerau-Levenshtein edit distance
 export function editDistance(a, b) {
   const d = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array(b.length).fill(0)]);

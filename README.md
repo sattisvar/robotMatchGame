@@ -30,6 +30,8 @@ Solves every mission through the language engine and checks ~25 extra sentences.
 - `js/sim.js` — grid world, path-finding, reference resolution, action interpreter, answers
 - `js/story.js` — the story: Doc, the inventor, introduces every mission the night before the Robot Fair (`js/doc-image.js` is her portrait; the full cut-out is `promo/doc-cutout.png`)
 - `js/levels.js` — the 33 missions + sandbox + seven bonus missions in two rounds (helpers moving at the same time; a mezzanine with a lift; an airlock that needs quoted radio messages; a saboteur to lock out with “never obey” and “obey only”; a lookout who watches another robot; a witness who always lies; a vault that needs “and” / “or”) (two with an energy budget, five with helper robots reached by radio, four about rules: if · when · whenever · until · never, three with limited sight and windows, four with broken helper robots, four about ordinals, comparisons and “for each”)
+- `editor.html` + `js/editor.js` — the level editor: paint a room, set goals, test, share by link or file
+- `js/custom.js` — the level format: checks anything loaded, turns it into a mission, share codes, “my levels” (kept in the browser). Not part of the CrazyGames build
 - `js/render.js` — three.js view · `js/main.js` — UI
 - `vendor/` — three.js r170 (MIT)
 

@@ -52,6 +52,10 @@ main { flex: 1; display: flex; min-height: 0; }
 .wipe.go { display: inline-block; margin: 12px 4px 0; padding: 10px 16px; border: 1px solid #e0566b; color: #ff8c9c; text-decoration: none; font-size: inherit; border-radius: 10px; } .wipe.go[disabled] { opacity: .35; cursor: not-allowed; }
 .card.danger { border-color: #e0566b; } .losses { text-align: left; color: var(--dim); margin: 6px auto; max-width: 300px; padding-left: 20px; }
 #wipeword { font: inherit; text-align: center; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--line); background: #0000; color: inherit; width: 180px; }
+.made { margin: 18px 0 0; font-size: 16px; } #openform { border: 1px solid var(--line); border-radius: 12px; padding: 12px; text-align: left; } #openform[hidden] { display: none; }
+#openform label { display: block; font-size: 13px; color: var(--dim); } #opentext { width: 100%; font: inherit; font-size: 16px; margin: 6px 0; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line); background: #10142a; color: var(--text); } #openfile { max-width: 100%; margin-top: 10px; font-size: 13px; } #openerr { color: var(--bad); margin: 8px 0 0; } #openerr:empty { display: none; }
+a.btn { display: inline-block; color: var(--text); text-decoration: none; background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; padding: 6px 12px; } a.btn:hover { border-color: var(--accent); }
+.levelnav button:disabled { opacity: .35; cursor: default; }
 .lvlgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; text-align: left; margin-top: 12px; }
 .lvlgrid button { text-align: left; } .lvlgrid button[disabled] { opacity: .4; cursor: not-allowed; } .lvlgrid small { color: var(--ask); display: block; }
 aside { flex: 1; min-width: 330px; max-width: 480px; display: flex; flex-direction: column; background: var(--panel); border-left: 1px solid var(--line); min-height: 0; }
