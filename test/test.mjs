@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 // node test/test.mjs — solves every mission through the NLP pipeline and checks a batch of sentences.
 import { parse } from '../js/nlp.js';
 import { World, boot, PARTS } from '../js/sim.js';
@@ -152,7 +153,7 @@ for (const [cmds, fn] of checks) {
   const haul = LEVELS.find((l) => l.id === 'haul');
   const r3b = await play(haul, ['charge', 'put all the balls in the bin']);
   ok(!haul.goal(r3b.w, r3b.b.stats), 'long haul must need both batteries');
-  const r3c = await play(haul, ['whenever your energy is below 20, charge', 'put all the balls in the bin']);
+  const r3c = await play(haul, ['whenever your energy is below 10, charge', 'put all the balls in the bin']);
   ok(!haul.goal(r3c.w, r3c.b.stats), 'long haul: charging too late should fail');
   // "every second ball": recount after each one, so everything but the first ends up in the bin
   const rk = LEVELS.find((l) => l.id === 'rank');
@@ -492,6 +493,33 @@ ok([1, 2, 3].every((n) => docWin('steps', n).length > 5), 'Doc reacts to a win')
   const odd = await decode(JSON.stringify({ ...l, extra: 1, title: 'a\u202eb\n' + 'c'.repeat(99), energy: 1e9, radio: -4, par: 'x', parts: ['wheels', '__proto__'], goals: [{ k: 'constructor' }, { k: 'in', t: 'robot', c: '"><script>' }], sol: [5, 'go'] }));
   ok(!('extra' in odd) && odd.title.length === 40 && !odd.title.includes('\u202e') && odd.energy === 0 && odd.par === 1 && odd.parts.join() === 'wheels' && odd.goals.length === 1 && odd.goals[0].t === 'ball' && odd.goals[0].c === null && odd.sol.join() === 'go', 'custom: cleaned ' + JSON.stringify(odd));
   ok(Object.keys(GOALS).every((k) => goalLine(l, clean({ ...l, goals: [{ k }] }).goals[0])), 'custom: every goal has a sentence');
+}
+// rules are checked at every step, and the player says which matter most
+{
+  const maze = clean(JSON.parse(readFileSync(new URL('./levels/maze.json', import.meta.url), 'utf8')));
+  const go = async (l, ...cmds) => { const def = compile(clean({ ...blank(), ...l })), w = new World(def), log = []; Object.keys(PARTS).forEach((p) => w.parts.add(p)); const b = boot(w, { say: (t) => log.push(t), trace: (t) => log.push('~ ' + t) }); for (const c of cmds) await b.command(c); return { w, b, won: def.goal(w), log, text: log.join(' / '), rules: b.byRank().map((r) => r.cond.text) }; };
+  const E = 'whenever your energy is below 30, charge', PUT = 'put the ball on the pad', T = (t, i, x, y, o = {}) => ({ t, i, x, y, ...o });
+  let r = await go(maze, PUT); ok(!r.won && r.b.dead, 'maze: too far for one battery');
+  r = await go(maze, E, PUT); ok(r.won && !r.b.dead && r.log.filter((t) => t.startsWith('Bzzzt')).length === 1, 'maze: the rule cuts in during one long walk: ' + r.text);
+  // a long corridor: battery on the way, lamp to notice
+  const hall = { map: ['............', '............', '............'], start: { x: 0, y: 1, dir: 1 }, things: [T('battery', 1, 6, 0), T('pad', 2, 11, 1, { c: 'green' }), T('lamp', 3, 5, 2)], goals: [{ k: 'stand', who: '', to: 'green' }], energy: 33 };
+  r = await go(hall, 'whenever you are near the lamp, turn it on', 'go to the green pad'); ok(r.won && r.w.ents.find((e) => e.type === 'lamp').on, 'any rule is checked on the way: ' + r.text);
+  r = await go(hall, E, 'go forward 9 steps'); ok(r.w.robot.x === 9 && r.w.robot.y === 1 && r.w.robot.dir === 1 && r.text.includes('Bzzzt'), `counted steps go on where they stopped: ${r.w.robot.x},${r.w.robot.y} ` + r.text);
+  // importance: the lamp rule walks far; charging cuts in only when it matters more
+  const far = { ...hall, things: [T('battery', 1, 3, 0), T('lamp', 3, 11, 2)], goals: [{ k: 'lamp', yes: true }] }, LAMP_ON = 'whenever the lamp is off, turn it on';
+  const order = (t) => { const c = t.log.findIndex((x) => x.startsWith('Bzzzt')), l = t.log.findIndex((x) => x.includes('Standing rule fired: “the lamp')); return [l, c, t.w.robot.x]; };
+  const first = await go(far, 'most important: ' + E, LAMP_ON), same = await go(far, E, LAMP_ON);
+  ok(first.text.includes('Back to what I was doing') && !same.text.includes('Back to what I was doing') && first.won && same.won, 'only a more important rule interrupts a rule: ' + order(first) + ' / ' + order(same) + first.text);
+  const two = [LAMP_ON, E], en = 'your energy is below 30', la = 'the lamp is off', calm = { ...far, energy: 100 };
+  for (const [say, top] of [['this rule is more important than any other rule', en], ['the energy rule should be more important than the others', en], ['the energy rule is more important than the light rule', en], ['rule 2 comes before rule 1', en], ['the rule about the lamp is less important than the energy rule', en], ['the first rule has top priority', la], ['the most important rule is the lamp rule', la], ['the charging rule is the least important', la], ['this rule is the most important. the lamp rule is more important than everything else', la]]) { r = await go(calm, ...two, say); ok(r.rules[0] === top && r.b.ctx.rules[0].rank !== r.b.ctx.rules[1].rank, `importance: ${say} → ${r.rules} ${r.log.at(-1)}`); }
+  r = await go(calm, LAMP_ON, E + ', and this rule is more important than the others', 'what are your rules?'); ok(r.log.at(-1).startsWith('Rule 2 (most important): whenever your energy is below 30, charge. Rule 1: '), 'rules listed: ' + r.log.at(-1));
+  for (const [cmds, t] of [[['this rule is the most important'], 'no rules yet'], [[LAMP_ON, 'rule 4 is the most important'], 'rule 4'], [[LAMP_ON, 'the door rule is the most important'], 'no rule about “door”'], [[LAMP_ON, 'rule 1 is more important than rule 1'], 'one and the same'], [[...two, 'whenever the lamp is on, dance', 'the lamp rule is the most important'], '2 of my rules'], [['most important: go north'], 'Only rules'], [['what are your rules?'], 'I have no rules']]) { r = await go(calm, ...cmds); ok(r.log.at(-1).includes(t), `importance: ${cmds.at(-1)} → ${r.log.at(-1)}`); }
+  r = await go(calm, ...two, 'forget the lamp rule'); ok(r.rules.join() === en, 'forget one rule: ' + r.rules); r = await go(calm, ...two, 'forget all rules'); ok(!r.rules.length, 'forget all rules');
+  // rules that fail, fight, or make the robot drop its load
+  r = await go({ ...hall, things: hall.things.slice(1) }, E, 'go to the green pad'); ok(r.won && r.text.includes('can\'t see any charged battery'), 'a failing rule does not cancel the job: ' + r.text);
+  r = await go({ ...hall, energy: 0 }, 'whenever you are near the pad, go to the lamp', 'go to the green pad'); ok(r.text.includes('keep pulling me away') && r.w.steps < 1000, 'fighting rules end: ' + r.log.at(-1));
+  const load = { ...hall, energy: 40, things: [...hall.things, T('ball', 4, 2, 1, { c: 'red' }), T('bin', 5, 11, 0)], goals: [{ k: 'in', t: 'ball' }] };
+  r = await go(load, 'whenever your energy is below 30, drop the ball and charge', 'put the ball in the bin'); ok(r.won && r.text.includes('Bzzzt') && !r.w.robot.holding, 'load dropped by a rule is fetched again: ' + r.text);
 }
 // a chip goes in at the cursor (|) with the right spaces
 for (const [from, chip, want] of [

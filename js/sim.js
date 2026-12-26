@@ -1,5 +1,5 @@
 // World simulation + the robot's "brain" that turns parsed instructions into actions.
-import { parse, parseFragment } from './nlp.js';
+import { parse, parseFragment, ruleWords } from './nlp.js';
 
 export const PARTS = {
   wheels: { name: 'Wheels', icon: '⚙️', kind: 'body', desc: 'Lets me move and turn.', try: 'go forward 3 · turn left · go north 2' },
@@ -175,6 +175,8 @@ const LIE = { red: 'blue', blue: 'red', green: 'yellow', yellow: 'green', north:
 const fib = (t) => t.replace(/\b(red|blue|green|yellow|north|south|east|west)\b/g, (w) => LIE[w]);
 const FORBIDDEN = { forbidden: true };
 const SIGHT = new Set(['pick', 'put', 'goto', 'find', 'face', 'paint', 'press', 'name']);
+// errors that stop the whole job, even when they come up inside a rule
+class Halt extends RobotError {}
 class Quiet extends Error { constructor(status) { super('quiet'); this.status = status; } }
 // something I have no way of knowing right now
 class Unknown extends RobotError {}
@@ -227,11 +229,11 @@ export class Brain {
   }
   // my own rules, checked while I'm not busy; problems are reported, not thrown
   async idle() {
-    if (this.dead || this.inReflex || !this.ctx.rules.length) return 0;
+    if (this.dead || this.level != null || !this.ctx.rules.length) return 0;
+    if (!this.running) this.pulls = 0;
     try { return await this.reflexes(); } catch (e) {
       if (e instanceof RobotError) { this.out(e.message, 'error'); this.hooks.event?.('error'); return 0; }
-      // a rule can't stop to ask “which one?” — say so instead of freezing silently
-      if (e instanceof Clarify) { this.out(`My rule got stuck: which ${e.np.type === 'one' || e.np.type === 'any' ? 'one' : e.np.type}? I see ${this.listing(e.cands)}.`, 'error'); this.hooks.event?.('error'); return 0; }
+      if (e instanceof Clarify) { this.stuckRule(e); return 0; }
       if (e instanceof Quiet) return 0;
       throw e;
     }
@@ -241,7 +243,7 @@ export class Brain {
   need(p, why) { this.stats.used.add(p); if (!this.has(p)) throw new RobotError(`${why} — but I have no ${PARTS[p].name} ${PARTS[p].icon} installed.`); }
   out(text, kind = 'info') { this.hooks.say?.(text, kind); }
   trace(text) { this.hooks.trace?.(text); }
-  async tick(ms = 220) { this.w.update(); if (this.hooks.tick) await this.hooks.tick(ms / (this.w.robot.brain?.speed || this.speed)); await this.w.react(this.r); this.w.update(); if (this.preempted) { const by = this.preempted; this.preempted = null; throw new RobotError(`${by.name} gave me a new order, so I stopped what I was doing.`); } }
+  async tick(ms = 220) { this.w.update(); if (this.hooks.tick) await this.hooks.tick(ms / (this.w.robot.brain?.speed || this.speed)); await this.w.react(this.r); this.w.update(); if (this.preempted) { const by = this.preempted; this.preempted = null; throw new Halt(`${by.name} gave me a new order, so I stopped what I was doing.`); } }
   speak(text) { if (this.r.liar) text = fib(text); this.need('speaker', 'I worked out an answer'); this.spend(COST.speak, 'speaking'); this.out(text, 'speech'); }
   // pay for an action; refuses if the robot can't afford it, shuts down at zero
   spend(n, what) {
@@ -253,22 +255,65 @@ export class Brain {
     if (r.energy === 0) this.dead = true;
   }
   alive() { if (this.dead) throw new RobotError('Energy depleted… shutting… down… 🪫'); }
+  // my rules, most important first; while one is at work only a more important one may cut in
   async reflexes() {
-    if (this.inReflex) return 0;
     let fired = 0;
-    for (const rule of [...this.ctx.rules]) {
-      // a rule fires when its condition becomes true, then waits until it has been false again
-      if (!this.holds(rule.cond)) { rule.armed = true; continue; }
-      if (rule.armed === false) continue;
-      rule.armed = false; fired++;
-      if (rule.once) this.ctx.rules = this.ctx.rules.filter((x) => x !== rule);
-      this.inReflex = true;
-      this.trace(`${rule.once ? 'The moment came' : 'Standing rule fired'}: “${rule.cond.text}” → ${rule.text}`);
-      if (!this.main || rule.once) this.out(`(${rule.once ? 'Now' : 'Rule'}: ${rule.cond.text} → ${rule.text})`);
-      try { await this.runList(rule.body); } finally { this.inReflex = false; }
-      if (!rule.once && !this.holds(rule.cond)) rule.armed = true;
-    }
+    const now = this.level ?? -Infinity;
+    for (const rule of this.byRank().filter((x) => x.rank > now)) if (this.ctx.rules.includes(rule)) fired += await this.fire(rule);
     return fired;
+  }
+  byRank() { return [...this.ctx.rules].sort((a, b) => b.rank - a.rank); }
+  async fire(rule) {
+    // a rule fires when its condition becomes true, then waits until it has been false again
+    if (!this.holds(rule.cond)) { rule.armed = true; return 0; }
+    if (rule.armed === false) return 0;
+    rule.armed = false;
+    if (rule.once) this.ctx.rules = this.ctx.rules.filter((x) => x !== rule);
+    this.trace(`${rule.once ? 'The moment came' : 'Standing rule fired'}: “${rule.cond.text}” → ${rule.text}`);
+    if (!this.main || rule.once) this.out(`(${rule.once ? 'Now' : 'Rule'}: ${rule.cond.text} → ${rule.text})`);
+    const was = this.level; this.level = rule.rank;
+    // a rule that fails says so, but doesn't cancel the job it interrupted
+    try { await this.runList(rule.body); } catch (e) {
+      if (!(e instanceof RobotError) || e instanceof Halt || this.dead) throw e;
+      this.out(e.message, 'error'); this.hooks.event?.('error');
+      return 1;
+    } finally { this.level = was; }
+    if (!rule.once && !this.holds(rule.cond)) rule.armed = true;
+    return 1;
+  }
+  // after every step: let the rules cut in, then pick up the thread again
+  async interrupt() {
+    if (this.dead || !this.ctx.rules.length) return 0;
+    const c = this.ctx, { lastEnts, lastPlace, lastType } = c;
+    let fired = 1;
+    try { fired = await this.reflexes(); } catch (e) {
+      if (e instanceof Clarify) { this.stuckRule(e); } else if (!(e instanceof Quiet)) throw e;
+    }
+    Object.assign(c, { lastEnts, lastPlace, lastType }); // “it” still means what it meant before
+    if (fired && (this.pulls = (this.pulls || 0) + 1) > 30) throw new Halt('My rules keep pulling me away from this job, so I gave up. (Say “forget rules” to clear them.)');
+    return fired;
+  }
+  // a rule can't stop to ask “which one?” — say so instead of freezing silently
+  stuckRule(e) { this.out(`My rule got stuck: which ${e.np.type === 'one' || e.np.type === 'any' ? 'one' : e.np.type}? I see ${this.listing(e.cands)}.`, 'error'); this.hooks.event?.('error'); }
+  ruleText(x) { return `${x.once ? 'when' : 'whenever'} ${x.cond.text}, ${x.text}`; }
+  // “this rule”, “rule 2”, “the energy rule”
+  findRule(ref) {
+    const list = this.ctx.rules, how = ' Ask “what are your rules?” to see them.';
+    if (!list.length) throw new RobotError('I have no rules yet. Give me one first, like “whenever the lamp is off, turn it on”.');
+    if (ref.last) return list.at(-1);
+    if (ref.n != null) { if (!list[ref.n - 1]) throw new RobotError(`I don't have a rule ${ref.n}.${how}`); return list[ref.n - 1]; }
+    const hit = list.filter((x) => { const w = ruleWords(this.ruleText(x)); return ref.topic.every((t) => w.includes(t)); });
+    if (!hit.length) throw new RobotError(`I have no rule about “${ref.text}”.${how}`);
+    if (hit.length > 1) throw new RobotError(`${hit.length} of my rules are about “${ref.text}”. Use a number, like “rule ${list.indexOf(hit[0]) + 1}”.${how}`);
+    return hit[0];
+  }
+  setRank(rule, how, than) {
+    const others = this.ctx.rules.filter((x) => x !== rule).map((x) => x.rank);
+    if (!others.length) others.push(0);
+    if (than === rule) throw new RobotError('That is one and the same rule — it can\'t come before itself.');
+    if (how === 'more') rule.rank = than ? Math.max(rule.rank, than.rank + 1) : Math.max(...others) + 1;
+    else rule.rank = than ? Math.min(rule.rank, than.rank - 1) : Math.min(...others) - 1;
+    this.trace(`Rules by importance: ${this.byRank().map((x) => this.ruleText(x)).join('  >  ')}`);
   }
   async charge(np) {
     const r = this.r;
@@ -460,6 +505,8 @@ export class Brain {
       this.alive(); this.step();
       this.r.x = c.x; this.r.y = c.y; this.syncHeld(); this.stepped();
       await this.tick();
+      const at = this.r.x + ',' + this.r.y;
+      if (await this.interrupt()) { if (at !== this.r.x + ',' + this.r.y) this.trace('Back to what I was doing — planning again from here'); return this.walk(goal, ignore); }
     }
   }
   step() { const h = this.r.holding; this.spend(h && h.type === 'crate' ? COST.heavyStep : COST.step, h && h.type === 'crate' ? 'a step with a heavy crate' : 'a step'); }
@@ -484,6 +531,7 @@ export class Brain {
     if (e.type === 'robot') throw new RobotError(`I can't lift ${this.desc(e)} — colleagues are heavy.`);
     if (!CARRY.has(e.type)) throw new RobotError(`I can't lift ${this.desc(e)} — it's bolted down.`);
     await this.approachCell(e.x, e.y, false);
+    if (e.held || r.holding || Math.abs(e.x - r.x) + Math.abs(e.y - r.y) !== 1) return this.pickOne(e); // a rule changed things on the way
     this.alive(); this.spend(e.type === 'crate' ? COST.pickCrate : COST.pick, `lifting ${this.desc(e)}`);
     if (e.inBin) { const b = this.w.ent(e.inBin); b.contents = b.contents.filter((i) => i !== e.id); e.inBin = null; }
     e.held = true; e.holder = r; r.holding = e; this.syncHeld();
@@ -495,6 +543,7 @@ export class Brain {
     const r = this.r;
     if (this.blk(cell.x, cell.y, obj)) throw new RobotError("I can't put it there — that spot is taken.");
     await this.approachCell(cell.x, cell.y, false);
+    if (r.holding !== obj) { await this.pickOne(obj); return this.dropAt(cell, obj); } // a rule made me put it down on the way
     this.alive(); this.spend(COST.drop, 'putting it down');
     obj.held = false; r.holding = null; obj.x = cell.x; obj.y = cell.y;
     this.ctx.lastPlace = { ...cell };
@@ -533,6 +582,7 @@ export class Brain {
     }
     if (bin) {
       await this.approachCell(bin.x, bin.y, false);
+      if (r.holding !== obj) { if (obj.inBin === bin.id) return; await this.pickOne(obj); return this.deliver(obj, dest); }
       this.alive(); this.spend(COST.drop, 'putting it down');
       obj.held = false; r.holding = null; obj.inBin = bin.id; obj.x = bin.x; obj.y = bin.y; bin.contents.push(obj.id);
       this.ctx.lastPlace = { x: bin.x, y: bin.y };
@@ -628,7 +678,7 @@ export class Brain {
       if (!n) throw new RobotError(`I can't see enough of them for “${a.np.text}”.`);
       return;
     }
-    if (a.act !== 'rule' && a.act !== 'forget' && a.act !== 'forbid') await this.reflexes();
+    if (a.act !== 'rule' && a.act !== 'forget' && a.act !== 'forbid' && a.act !== 'priority') await this.reflexes();
     if (w.dark() && SIGHT.has(a.act) && !(a.np && a.np.type === 'lamp')) throw new RobotError('It’s too dark to see that — the lamp is off. (I can still find the lamp itself.)');
     for (const f of c.forbids) {
       const i = f.inner;
@@ -650,6 +700,9 @@ export class Brain {
           this.alive(); this.step();
           r.x += DIRS[d].x; r.y += DIRS[d].y; this.syncHeld(); this.stepped();
           await this.tick();
+          const at = { x: r.x, y: r.y, dir: r.dir };
+          // counted steps go on from the tile where the rule interrupted them
+          if (await this.interrupt() && (r.x !== at.x || r.y !== at.y || r.dir !== at.dir)) { this.trace('Back to where I was interrupted'); await this.walk((x, y) => x === at.x && y === at.y); await this.faceDir(at.dir); }
         }
         break;
       }
@@ -787,8 +840,9 @@ export class Brain {
       }
       case 'charge': await this.charge(a.np); break;
       case 'rule':
-        c.rules.push({ ...a, armed: true });
-        this.out(a.once ? `Noted for later: as soon as ${a.cond.text}, I will ${a.text} — once.` : `Standing rule saved: whenever ${a.cond.text}, I will ${a.text}. (Say “forget rules” to clear.)`);
+        c.rules.push({ ...a, armed: true, rank: 0 });
+        if (a.top) this.setRank(c.rules.at(-1), 'more');
+        this.out(a.once ? `Noted for later: as soon as ${a.cond.text}, I will ${a.text} — once.` : `Standing rule saved: whenever ${a.cond.text}, I will ${a.text}. ${a.top ? 'It comes before all my other rules. ' : ''}(Say “forget rules” to clear.)`);
         this.hooks.event?.('happy');
         try { this.evalCond(a.cond); } catch (e) { if (!(e instanceof Unknown)) { c.rules.pop(); throw e; } this.out(`Careful: ${e.message} My rule waits until I can.`); }
         await this.reflexes();
@@ -855,7 +909,16 @@ export class Brain {
         this.hooks.event?.('happy');
         break;
       }
+      case 'priority': {
+        const rule = this.findRule(a.ref), than = a.than && this.findRule(a.than);
+        this.setRank(rule, a.how, than);
+        this.out(`Understood: “${this.ruleText(rule)}” is ${a.how === 'more' ? 'more' : 'less'} important than ${than ? `“${this.ruleText(than)}”` : 'all my other rules'}.`);
+        this.hooks.event?.('happy');
+        await this.reflexes();
+        break;
+      }
       case 'forget':
+        if (a.rule) { const rule = this.findRule(a.rule); c.rules = c.rules.filter((x) => x !== rule); this.out(`Forgotten: “${this.ruleText(rule)}”.`); break; }
         if (/^rules?$/.test(a.name)) { c.rules = []; c.forbids = []; this.out('All rules and prohibitions forgotten.'); }
         else if (c.macros[a.name]) { delete c.macros[a.name]; this.out(`Forgot “${a.name}”.`); }
         else if (a.name in c.names) { delete c.names[a.name]; this.out(`Forgot the name “${a.name}”.`); }
@@ -909,7 +972,9 @@ export class Brain {
     if (cd.kind === 'blocked') { const d = DIRS[this.r.dir]; return !!this.blk(this.r.x + d.x, this.r.y + d.y); }
     if (cd.kind === 'self') {
       const refs = this.resolve(cd.rel.np, { any: true, allowEmpty: true, contained: true });
-      v = refs.some((e) => (cd.rel.prep === 'on' ? e.x === this.r.x && e.y === this.r.y && !e.inBin && !e.held : this.related(cd.rel.prep, this.r, e)));
+      const hit = refs.filter((e) => (cd.rel.prep === 'on' ? e.x === this.r.x && e.y === this.r.y && !e.inBin && !e.held : this.related(cd.rel.prep, this.r, e)));
+      v = hit.length > 0;
+      if (v) this.ctx.lastEnts = hit; // “near the lamp, turn it on”
       return cd.neg ? !v : v;
     }
     if (cd.kind === 'count') {
@@ -1005,6 +1070,11 @@ export class Brain {
       case 'hear': { this.need('radio', "I can't sense other robots"); const bots = w.others.filter((b) => w.hears(r, b)), far = w.others.filter((b) => !w.hears(r, b)); return this.speak(bots.length ? `My radio picks up ${bots.map((b) => `${b.name} (${Math.max(Math.abs(b.x - r.x), Math.abs(b.y - r.y))} tiles away)`).join(' and ')}.${far.length ? ' Others may be out of range.' : ''}` : 'My radio is silent — no robot in range.'); }
       case 'holding': return this.speak(r.holding ? `I'm holding ${this.desc(r.holding)}.` : 'My gripper is empty.');
       case 'areyou': return this.speak(`${a.name.toLowerCase() === this.name.toLowerCase() ? 'Yes' : 'No'}, I'm ${this.name}.`);
+      case 'rules': {
+        const list = this.byRank(), mixed = list.some((x) => x.rank !== list[0].rank);
+        if (!list.length && !this.ctx.forbids.length) return this.speak('I have no rules.');
+        return this.speak([...list.map((x, i) => `Rule ${this.ctx.rules.indexOf(x) + 1}${mixed && !i ? ' (most important)' : ''}: ${this.ruleText(x)}.`), ...this.ctx.forbids.map((f) => `Never ${f.text}.`)].join(' '));
+      }
       case 'obey': return this.speak(this.main ? 'I obey you, and nobody else.' : this.aclText() + '.');
       case 'who': return this.speak(`I'm ${this.name}, a robot built from ${r.parts.size} part${r.parts.size === 1 ? '' : 's'}. I understand language with hand-made rules — no neural network inside!`);
       case 'energy': return this.speak(r.energy == null ? "I'm plugged into the wall here — unlimited energy." : `I have ${r.energy - COST.speak} of ${MAX_ENERGY} kWh left${r.energy - COST.speak < 30 ? ' — I should charge soon!' : '.'}`);
@@ -1015,7 +1085,7 @@ export class Brain {
   async runList(list) { for (const a of list) await this.exec(a); }
 
   async run(actions) {
-    if (!this.running) this.preempted = null;
+    if (!this.running) { this.preempted = null; this.pulls = 0; }
     this.running = (this.running || 0) + 1;
     try { return await this.runAll(actions); } finally { this.running--; }
   }

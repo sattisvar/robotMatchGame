@@ -121,10 +121,10 @@ export const LEVELS = [
     goal: (w) => onPad(w, 'g'),
   },
   {
-    id: 'haul', title: 'Long Haul', part: [], par: 2, energy: 40,
+    id: 'haul', title: 'Long Haul', part: [], par: 2, energy: 60,
     goalText: 'All balls in the bin — and stay alive',
-    hints: ['whenever your energy is below 35, charge', 'put all the balls in the bin', 'forget rules', 'how much energy do you have?'],
-    sol: ['whenever your energy is below 35, charge','put all the balls in the bin'],
+    hints: ['whenever your energy is below 30, charge', 'put all the balls in the bin', 'forget rules', 'how much energy do you have?'],
+    sol: ['whenever your energy is below 30, charge','put all the balls in the bin'],
     map: ['o.....#.....o', '.####.#.####.', '......#......', '.q.##...##...', 'o.#...n...#.o', '...##...##.q.', '......#......', '.####.#.####.', 'o.....R.....o'], dir: 0,
     legend: { o: ball('red'), q: BATT, n: BIN },
     goal: (w) => w.robot.energy > 0 && w.ents.filter((e) => e.type === 'ball').every((e) => e.inBin),
@@ -323,7 +323,7 @@ export const LEVELS = [
   {
     id: 'sandbox', title: 'Sandbox', part: [], par: 0, sandbox: true, energy: 100, sight: true,
     goalText: 'Free play',
-    hints: ['put every ball except the blue ones in the bin then paint the bin pink', 'is the yellow crate heavier than the red crate?', 'for each ball, put it in the bin', 'tell Screw "go forward" and turn left', 'if the door is closed, open it and go through the door', 'paint the crate next to the lamp green', 'whenever your energy is below 30, charge', 'party means dance and say woohoo', 'what is in the bin?'],
+    hints: ['put every ball except the blue ones in the bin then paint the bin pink', 'is the yellow crate heavier than the red crate?', 'for each ball, put it in the bin', 'tell Screw "go forward" and turn left', 'if the door is closed, open it and go through the door', 'paint the crate next to the lamp green', 'most important: whenever your energy is below 30, charge', 'what are your rules?', 'party means dance and say woohoo', 'what is in the bin?'],
     map: ['......#....', '.o..c.#..p.', '...l..D....', '.b....#.t..', '..n.u.#..k.', '.R..o.#q...', '...q..#..S.'], dir: 1,
     legend: { o: ball('red'), b: ball('blue', 'big'), c: { ...crate('yellow'), weight: 12 }, k: crate('red'), l: LAMP, n: BIN, t: PLANT, q: BATT, S: bot('Screw', 0x4dabf7, [...BASE, 'arm', 'sprayer', 'sequencer', 'coref', 'memory', 'radio'], 0), p: pad('purple'), u: { type: 'button', color: 'red', door: 'D' }, D: { type: 'door', color: null, open: false } },
     goal: () => false,
