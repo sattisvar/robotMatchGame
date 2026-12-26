@@ -65,6 +65,8 @@ add('step tile square space meter block pace', 'UNIT', 'step');
 add('kwh percent', 'UNIT', 'kwh');
 add('energy power', 'ENERGY');
 add('low', 'LOW');
+add('rule', 'RULE'); add('about', 'ABOUT');
+add('important importantly priority', 'IMP', 'top');
 add('below under', 'CMP', '<');
 add('above over', 'CMP', '>');
 add('with', 'PREP', 'with');
@@ -173,6 +175,12 @@ const PHRASES = [
   ['as soon as', 'LOGIC', 'when'], ['you are blocked', 'STATE', 'blocked'], ['you are stuck', 'STATE', 'blocked'], ['you hit a wall', 'STATE', 'blocked'], ['you hit something', 'STATE', 'blocked'], ['you reach a wall', 'STATE', 'blocked'], ['the way is blocked', 'STATE', 'blocked'],
   ['and then', 'SEP', 'then'], ['after that', 'SEP', 'then'], ['or else', 'LOGIC', 'else'],
   ['how many', 'WH', 'count'], ['how much energy', 'WH', 'energy'], ['how much power', 'WH', 'energy'], ['energy level', 'WH', 'energy'], ['battery level', 'WH', 'energy'], ['what is your energy', 'WH', 'energy'],
+  // how much a rule matters
+  ['should be', 'AUX', 'is'], ['must be', 'AUX', 'is'], ['should come first', 'COMES', 'top'], ['should come before', 'COMES', 'more'],
+  ['most important', 'IMP', 'top'], ['most importantly', 'IMP', 'top'], ['very important', 'IMP', 'top'], ['top priority', 'IMP', 'top'], ['highest priority', 'IMP', 'top'], ['above all', 'IMP', 'top'], ['above all else', 'IMP', 'top'], ['above everything', 'IMP', 'top'], ['above everything else', 'IMP', 'top'],
+  ['more important', 'IMP', 'more'], ['higher priority', 'IMP', 'more'], ['less important', 'IMP', 'less'], ['lower priority', 'IMP', 'less'], ['least important', 'IMP', 'bottom'], ['lowest priority', 'IMP', 'bottom'],
+  ['comes first', 'COMES', 'top'], ['comes before', 'COMES', 'more'], ['comes after', 'COMES', 'less'], ['comes last', 'COMES', 'bottom'],
+  ['what are your rules', 'WH', 'rules'], ['list your rules', 'WH', 'rules'], ['list the rules', 'WH', 'rules'], ['show your rules', 'WH', 'rules'], ['show me your rules', 'WH', 'rules'], ['tell me your rules', 'WH', 'rules'],
   ['less than', 'CMP', '<'], ['lower than', 'CMP', '<'], ['more than', 'CMP', '>'], ['greater than', 'CMP', '>'], ['higher than', 'CMP', '>'], ['at least', 'CMP', '>='], ['at most', 'CMP', '<='],
   ['low on energy', 'LOW', 'low'], ['low on power', 'LOW', 'low'], ['running low', 'LOW', 'low'], ['what color', 'WH', 'color'], ['what colour', 'WH', 'color'], ['which color', 'WH', 'color'],
   ['what do you see', 'WH', 'see'], ['what can you see', 'WH', 'see'], ['look around', 'WH', 'see'],
@@ -216,6 +224,9 @@ function lemma(w) {
   for (const [t, pl] of tries) if (LEX.has(t)) return { w: t, pl };
   return null;
 }
+
+// the words that say what a rule is about, so that “the light rule” finds the one about the lamp
+export const ruleWords = (text) => (text.toLowerCase().match(/[a-z]+|\d+/g) || []).map((w) => { const l = lemma(w)?.w || w, n = LEX.get(l)?.find((c) => c.tag === 'NOUN'); return n ? n.sem : l; });
 
 // is this word already part of the robots' vocabulary?
 export const isWord = (w) => !!lemma(w);
@@ -408,7 +419,7 @@ class Parser {
       const save = this.p;
       let n = 0, strong = false;
       for (let s; (s = this.eat('SEP'));) { n++; if (s.sem === '.' || s.sem === 'after' || (s.sem === 'then' && !greedy)) strong = true; }
-      if (!n || strong || this.end || this.is('LOGIC', 'else')) { if (strong) this.p = save; break; }
+      if (!n || strong || this.end || this.is('LOGIC', 'else') || this.ranksRule()) { if (strong || (n && this.ranksRule())) this.p = save; break; }
       list.push(this.unit());
     }
     return list;
@@ -420,8 +431,81 @@ class Parser {
     while (this.is('SEP', ',')) this.p++;
     return this.body(false);
   }
+  // “this rule”, “rule 2”, “the second rule”, “the energy rule”, “the rule about the lamp”: which rule, and where the words end
+  ruleRef(k) {
+    const at = (tag, i) => this.t[i] && this.t[i].cands.some((c) => c.tag === tag), stop = (i) => !this.t[i] || at('SEP', i) || at('AUX', i) || at('IMP', i) || at('COMES', i) || at('THAN', i) || /^ha(s|ve)$/.test(this.t[i].text);
+    const first = this.t[k];
+    if (!first) return null;
+    if (/^(it|this|that)$/.test(first.text) && stop(k + 1)) return { ref: { last: true }, end: k + 1 };
+    const pointing = /^(this|that)$/.test(first.text);
+    if (at('DET', k)) k++;
+    let r = k;
+    while (!stop(r) && !at('RULE', r)) r++;
+    if (!at('RULE', r)) return null;
+    const words = this.t.slice(k, r).filter((t) => !t.cands.some((c) => c.tag === 'DET')), ord = words.length === 1 && words[0].cands.find((c) => c.tag === 'ORD');
+    let e = r + 1;
+    if (!words.length && at('NUM', e)) return { ref: { n: this.t[e].cands.find((c) => c.tag === 'NUM').sem }, end: e + 1 };
+    if (ord) return { ref: ord.sem === -1 ? { last: true } : { n: ord.sem }, end: e };
+    if (!words.length && at('ABOUT', e)) { e++; while (!stop(e)) { if (!at('DET', e)) words.push(this.t[e]); e++; } }
+    if (!words.length) return pointing || stop(e) ? { ref: { last: true }, end: e } : null;
+    const text = words.map((t) => t.text).join(' ');
+    return { ref: { topic: ruleWords(text), text }, end: e };
+  }
+  // does “… rule is more important …” start here?
+  ranksRule() {
+    let k = this.p;
+    if (!this.t[k]) return null;
+    const r = this.ruleRef(k);
+    if (!r) return null;
+    const at = (tag, i) => this.t[i] && this.t[i].cands.find((c) => c.tag === tag);
+    k = r.end;
+    const comes = at('COMES', k);
+    if (comes) return { ref: r.ref, how: comes.sem, end: k + 1 };
+    if (!this.t[k] || !(at('AUX', k) || /^ha(s|ve)$/.test(this.t[k].text))) return null;
+    k++; if (at('DET', k)) k++;
+    const imp = at('IMP', k);
+    return imp ? { ref: r.ref, how: imp.sem, end: at('RULE', k + 1) ? k + 2 : k + 1 } : null;
+  }
+  // how much a rule matters: “the energy rule is more important than the lamp rule”, “most important: whenever …”
+  importance() {
+    const at = (tag, i) => this.t[i] && this.t[i].cands.some((c) => c.tag === tag), why = 'putting rules in order of importance';
+    const mark = (a, b) => { for (let i = a; i < b; i++) { const c = this.t[i].cands.find((x) => ['IMP', 'COMES', 'RULE', 'AUX', 'THAN', 'ORD', 'NUM'].includes(x.tag)); if (c) { this.t[i].tag = c.tag; this.t[i].sem = c.sem; } } };
+    const s = this.p, r = this.ranksRule();
+    if (r) {
+      this.need('logic', why);
+      this.p = r.end;
+      let than = null;
+      if (this.is('THAN') || (at('COMES', r.end - 1) && !this.end && !this.is('SEP'))) {
+        this.eat('THAN');
+        const to = this.ruleRef(this.p), rest = this.t.slice(this.p, to ? to.end : this.t.length).map((t) => t.text);
+        if (to && !/^(any|all|every|each|other)\b/.test(rest.filter((w) => !/^(the|your|my)$/.test(w)).join(' '))) { than = to.ref; this.p = to.end; }
+        else if (/^(any|all|every|each|others?|everything|anything|rest)$/.test(rest.find((w) => !/^(the|your|my)$/.test(w)) || '')) while (!this.end && !this.is('SEP')) this.p++;
+        else this.fail(`More important than what? Name a rule, like “the lamp rule” or “rule 2”, or say “than any other rule”.`);
+      }
+      mark(s, this.p);
+      return { act: 'priority', ref: r.ref, how: r.how === 'top' || r.how === 'more' ? 'more' : 'less', than };
+    }
+    let k = s;
+    if (at('DET', k)) k++;
+    if (!at('IMP', k)) return null;
+    const how = this.t[k].cands.find((c) => c.tag === 'IMP').sem;
+    k++; if (at('RULE', k)) k++;
+    if (at('AUX', k)) k++;
+    while (at('SEP', k)) k++;
+    this.need('logic', why);
+    this.p = k;
+    // “the most important rule is the energy rule”
+    const to = this.ruleRef(k);
+    if (to && (to.end >= this.t.length || at('SEP', to.end))) { this.p = to.end; mark(s, this.p); return { act: 'priority', ref: to.ref, how: how === 'top' || how === 'more' ? 'more' : 'less', than: null }; }
+    mark(s, k);
+    const rule = this.end ? null : this.unit();
+    if (!rule || rule.act !== 'rule' || how !== 'top') this.fail('Only rules can be more or less important. Try “most important: whenever your energy is below 30, charge”.');
+    return { ...rule, top: true };
+  }
   unit() {
     while (this.eat('FILLER'));
+    const imp = this.importance();
+    if (imp) return imp;
     if (this.is('LOGIC', 'if') || this.is('LOGIC', 'unless')) {
       const neg = this.eat('LOGIC').sem === 'unless';
       this.need('logic', 'a condition (“if”)');
@@ -814,6 +898,8 @@ class Parser {
       return { act: 'tell', bot, text: words.map((t) => t.out).join(' ').replace(/ ([,.?!;:])/g, '$1') };
     }
     if (this.is('VERB', 'tell')) this.fail('Tell whom? I expected a robot’s name, like “tell Screw to …”.');
+    // “what is your most important rule?”, “which rules do you have?”
+    if (this.is('WH', 'rules') || (this.is('WH', 'what') && this.t.slice(this.p).some((t) => t.cands.some((c) => c.tag === 'RULE')))) { while (!this.end && !this.is('SEP')) this.p++; return { act: 'query', q: 'rules' }; }
     if (this.is('WH')) return this.question();
     // "does Nail see a ball?" / "is Nail holding a ball?"
     if (this.is('BOT', undefined, 1) && (this.is('AUX', 'do') || (this.is('AUX', 'is') && this.is('VERB', 'pick', 2)))) {
@@ -1036,10 +1122,12 @@ class Parser {
       }
       case 'forget': {
         if (this.end) this.fail('Forget what?');
+        const rr = !/^rules$/.test(this.t[this.p].text) && !/^(all|every)$/.test(this.t[this.p].text) && !(this.is('RULE') && this.p + 1 >= this.t.length) && this.ruleRef(this.p);
+        if (rr && !rr.ref.last && !this.t.slice(this.p, rr.end).some((t) => t.text === 'rules') || (rr && rr.ref.last && rr.end - this.p > 1 && !this.t.slice(this.p, rr.end).some((t) => t.text === 'rules'))) { this.p = rr.end; return { act: 'forget', name: 'rule', rule: rr.ref }; }
         const nt = this.t[this.p++];
         if (typeof nt.fixedFrom === 'string') { nt.text = nt.fixedFrom; delete nt.fixedFrom; }
-        const name = nt.text;
-        while (!this.end && !this.is('SEP')) this.p++;
+        let name = nt.text;
+        for (; !this.end && !this.is('SEP'); this.p++) if (/^(all|every|the|your|my)$/.test(nt.text) && this.is('RULE')) name = 'rules';
         return { act: 'forget', name };
       }
     }
@@ -1271,7 +1359,8 @@ export function outline(actions, ind = 0) {
       case 'if': lines.push(`${pad}IF ${a.cond.neg || a.cond.unless ? 'NOT ' : ''}(${a.cond.text})`, ...outline(a.then, ind + 1)); if (a.else) lines.push(`${pad}ELSE`, ...outline(a.else, ind + 1)); break;
       case 'access': lines.push(`${pad}ACCESS  ${{ only: 'obey only', never: 'never obey', allow: 'obey' }[a.mode]} → ${a.who.join(', ')}`); break;
       case 'tell': lines.push(`${pad}RADIO → ${a.bot}: “${a.text}”`); break;
-      case 'rule': lines.push(a.once ? `${pad}WHEN (${a.cond.text})  ← waits, fires once` : `${pad}WHENEVER (${a.cond.text})  ← standing rule`, ...outline(a.body, ind + 1)); break;
+      case 'priority': lines.push(`${pad}IMPORTANCE  ${[a.ref, a.than].map((r) => (!r ? 'all others' : r.last ? 'last rule' : r.n ? `rule ${r.n}` : `rule about ${r.text}`)).join(a.how === 'more' ? '  >  ' : '  <  ')}`); break;
+      case 'rule': lines.push(a.once ? `${pad}WHEN (${a.cond.text})  ← waits, fires once` : `${pad}WHENEVER (${a.cond.text})  ← standing rule${a.top ? ', most important' : ''}`, ...outline(a.body, ind + 1)); break;
       case 'until': lines.push(`${pad}LOOP UNTIL ${a.cond.neg || a.cond.unless ? 'NOT ' : ''}(${a.cond.text})`, ...outline(a.body, ind + 1)); break;
       case 'forbid': lines.push(`${pad}NEVER  ← standing prohibition`, ...outline([a.inner], ind + 1)); break;
       case 'repeat': lines.push(`${pad}REPEAT ×${a.n}`, ...outline(a.body, ind + 1)); break;
