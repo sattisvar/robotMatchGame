@@ -383,6 +383,14 @@ ok([1, 2, 3].every((n) => docWin('steps', n).length > 5), 'Doc reacts to a win')
   r = await play(cc, ['never obey Zig']);
   ok(r.log.at(-1).includes('you alone'), 'command: my robot already obeys only me');
 }
+// First Things First: ranking the rules decides it
+{
+  const lv = LEVELS.find((l) => l.id === 'maze'), LR = 'whenever the lamp is off, turn it on', E = (n) => `whenever your energy is below ${n}, charge`, PUT = 'put the ball on the pad', T = 'most important: ';
+  const win = async (...c) => { const r = await play(lv, c); return lv.goal(r.w, r.b.stats); };
+  for (const n of [20, 25, 30, 40, 50]) ok(await win(T + E(n), LR, PUT) && await win(LR, T + E(n), PUT), `maze: energy first, below ${n}`);
+  for (const say of ['this rule is more important than the others', 'the energy rule is more important than the lamp rule', 'the lamp rule is less important than rule 2']) ok(await win(LR, E(30), say, PUT), 'maze: ' + say);
+  for (const c of [[LR, E(30)], [E(30), LR], [E(40), LR], [E(30), T + LR], [E(50), T + LR], [LR], [E(30)], []]) ok(!(await win(...c, PUT)), 'maze: must not be enough: ' + c.join(' / '));
+}
 // second bonus round
 {
   const by = (id) => LEVELS.find((l) => l.id === id), has = (r, t) => r.log.join('\n').includes(t);
